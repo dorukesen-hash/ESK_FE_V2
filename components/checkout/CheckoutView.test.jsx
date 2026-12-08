@@ -15,6 +15,7 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('@/hooks/useAddresses', () => ({ useAddresses: vi.fn() }));
 vi.mock('@/hooks/useVariantsByIds', () => ({ useVariantsByIds: vi.fn() }));
+vi.mock('@/hooks/useCartQuote', () => ({ useCartQuote: vi.fn(() => ({ data: undefined })) }));
 vi.mock('@/hooks/useShippingOptions', () => ({ useShippingOptions: vi.fn() }));
 vi.mock('@/hooks/useCreatePaymentIntent', () => ({ useCreatePaymentIntent: vi.fn() }));
 vi.mock('@/hooks/useCreateOrder', () => ({ useCreateOrder: vi.fn() }));
@@ -133,7 +134,8 @@ describe('CheckoutView', () => {
 
     expect(mutateAsync).toHaveBeenCalledWith({
       items: [{ variantId: 327, quantity: 1, isPallet: false }],
-      shipping: { price: 12.5 },
+      shipping: { price: 12.5, carrier: 'UPS Ground' },
+      discountCode: undefined,
     });
     expect(await screen.findByText(/Payment is not configured yet/)).toBeInTheDocument();
   });

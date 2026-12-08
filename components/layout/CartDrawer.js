@@ -9,18 +9,13 @@ import { useCartStore } from '@/stores/cartStore';
 import { useUIStore } from '@/stores/uiStore';
 import { useVariantsByIds } from '@/hooks/useVariantsByIds';
 import { useValidateDiscountCode } from '@/hooks/useValidateDiscountCode';
+import { useCartQuote } from '@/hooks/useCartQuote';
+import { priceCart } from '@/lib/cartPricing';
 import { QuantityInput } from '@/components/catalog/QuantityInput';
 
-const FREE_SHIPPING_THRESHOLD = 2000;
-
-function lineTotal(line, quantity, isPallet) {
-  const unitPrice = isPallet && line.palletPrice != null ? line.palletPrice : line.price;
-  return unitPrice != null ? unitPrice * quantity : null;
-}
-
-function FreeShippingBar({ subtotal }) {
-  const remaining = Math.max(FREE_SHIPPING_THRESHOLD - subtotal, 0);
-  const progress = Math.min(subtotal / FREE_SHIPPING_THRESHOLD, 1);
+function FreeShippingBar({ subtotal, threshold }) {
+  const remaining = Math.max(threshold - subtotal, 0);
+  const progress = Math.min(subtotal / threshold, 1);
   const qualifies = remaining === 0;
 
   return (
@@ -146,12 +141,12 @@ export function CartDrawer() {
   const { data: lines } = useVariantsByIds(items.map((item) => item.variantId));
   const linesByVariantId = new Map((lines ?? []).map((line) => [line.id, line]));
 
-  const subtotal = items.reduce((total, item) => {
-    const line = linesByVariantId.get(item.variantId);
-    if (!line) return total;
-    return total + (lineTotal(line, item.quantity, item.isPallet) ?? 0);
-  }, 0);
-  const discountAmount = discountCode?.discountAmount ?? 0;
+  // Prices come from the API quote (tiers, account prices, discount code) so
+  // the drawer shows what will actually be charged.
+  const { data: quote } = useCartQuote(items, discountCode?.code);
+  const pricing = priceCart(items, lines, quote);
+  const subtotal = pricing.itemsSubtotal;
+  const discountAmount = pricing.discountAmount;
 
   return (
     <Dialog.Root open={isOpen} onOpenChange={(open) => !open && closeCartDrawer()}>
@@ -170,7 +165,7 @@ export function CartDrawer() {
             </Dialog.Close>
           </div>
 
-          {items.length > 0 && <FreeShippingBar subtotal={subtotal} />}
+          {items.length > 0 && <FreeShippingBar subtotal={subtotal} threshold={pricing.freeShippingThreshold} />}
 
           <div className="mt-6 flex-1 overflow-y-auto">
             {items.length === 0 ? (
@@ -237,12 +232,14 @@ export function CartDrawer() {
               </div>
               {discountAmount > 0 && (
                 <div className="mt-1 flex justify-between text-sm text-green-700">
-                  <span>Discount ({discountCode.code})</span>
+                  <span>Discount{pricing.discountCode ? ` (${pricing.discountCode})` : ''}</span>
                   <span>-${discountAmount.toFixed(2)}</span>
                 </div>
               )}
               <p className="mt-1 text-xs text-text-muted">
-                Shipping and tax are calculated at checkout.
+                {pricing.freeShipping
+                  ? 'This order ships free.'
+                  : 'Shipping is calculated at checkout.'}
               </p>
             </div>
           )}

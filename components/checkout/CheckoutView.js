@@ -8,6 +8,8 @@ import { useAuthStore } from '@/stores/authStore';
 import { useAddresses } from '@/hooks/useAddresses';
 import { useLastOrderStore } from '@/stores/lastOrderStore';
 import { useVariantsByIds } from '@/hooks/useVariantsByIds';
+import { useCartQuote } from '@/hooks/useCartQuote';
+import { priceCart } from '@/lib/cartPricing';
 import { useShippingOptions } from '@/hooks/useShippingOptions';
 import { useCreatePaymentIntent } from '@/hooks/useCreatePaymentIntent';
 import { useCreateOrder } from '@/hooks/useCreateOrder';
@@ -16,9 +18,10 @@ import { AddressForm } from './AddressForm';
 import { PaymentSection } from './PaymentSection';
 import { CheckoutStep } from './CheckoutStep';
 
-function OrderSummary({ lines, shippingPrice }) {
-  const subtotal = lines.reduce((total, line) => total + (line.lineTotal ?? 0), 0);
-  const total = subtotal + (shippingPrice ?? 0);
+function OrderSummary({ pricing, shippingPrice }) {
+  const lines = pricing.lines;
+  const shipping = pricing.freeShipping ? 0 : (shippingPrice ?? 0);
+  const total = pricing.subtotal + shipping;
 
   return (
     <div className="overflow-hidden rounded-lg border border-border">
@@ -48,12 +51,22 @@ function OrderSummary({ lines, shippingPrice }) {
       <div className="mt-4 space-y-1 border-t border-border pt-4 text-sm">
         <div className="flex justify-between">
           <span className="text-text-muted">Subtotal</span>
-          <span className="text-text-primary">${subtotal.toFixed(2)}</span>
+          <span className="text-text-primary">${pricing.itemsSubtotal.toFixed(2)}</span>
         </div>
+        {pricing.discountAmount > 0 && (
+          <div className="flex justify-between text-green-700">
+            <span>Discount{pricing.discountCode ? ` (${pricing.discountCode})` : ''}</span>
+            <span>-${pricing.discountAmount.toFixed(2)}</span>
+          </div>
+        )}
         <div className="flex justify-between">
           <span className="text-text-muted">Shipping</span>
           <span className="text-text-primary">
-            {shippingPrice != null ? `$${shippingPrice.toFixed(2)}` : 'Select a rate'}
+            {pricing.freeShipping
+              ? 'Free'
+              : shippingPrice != null
+                ? `$${shippingPrice.toFixed(2)}`
+                : 'Select a rate'}
           </span>
         </div>
         <div className="flex justify-between pt-2 text-base font-bold">
@@ -62,7 +75,7 @@ function OrderSummary({ lines, shippingPrice }) {
         </div>
       </div>
       <p className="mt-3 text-xs text-text-muted">
-        Tax is calculated and confirmed at payment.
+        The total shown is the amount charged at payment.
       </p>
       </div>
     </div>
@@ -75,8 +88,12 @@ export function CheckoutView() {
   const clearCart = useCartStore((state) => state.clear);
   const setLastOrder = useLastOrderStore((state) => state.setLastOrder);
   const user = useAuthStore((state) => state.user);
+  const discountCode = useCartStore((state) => state.discountCode);
 
   const { data: lines } = useVariantsByIds(cartItems.map((item) => item.variantId));
+  // Server-computed prices (quantity tiers, account prices, discount code,
+  // free-shipping threshold) - the same math the payment is created with.
+  const { data: quote } = useCartQuote(cartItems, discountCode?.code);
   const { data: addresses } = useAddresses({ enabled: Boolean(user) });
   const shippingMutation = useShippingOptions();
   const paymentIntentMutation = useCreatePaymentIntent();
@@ -139,18 +156,37 @@ export function CheckoutView() {
     );
   }
 
-  const cartLines = (lines ?? []).map((line) => {
-    const item = cartItems.find((i) => i.variantId === line.id);
-    const quantity = item?.quantity ?? 1;
-    const unitPrice =
-      item?.isPallet && line.palletPrice != null ? line.palletPrice : line.price;
+  const pricing = priceCart(cartItems, lines, quote);
+  const cartLines = pricing.lines;
+  // Carriers disagree on types (UPS sends prices as strings) - always a number here.
+  const selectedShippingPrice =
+    selectedOption?.priceTotal != null ? Number(selectedOption.priceTotal) : null;
+
+  function billingPayload() {
     return {
-      ...line,
-      quantity,
-      isPallet: item?.isPallet ?? false,
-      lineTotal: unitPrice != null ? unitPrice * quantity : null,
+      firstname: address.firstName,
+      lastname: address.lastName,
+      email: address.email,
+      phone: address.phone,
+      firstline: address.addressLine,
+      city: address.city,
+      state: address.state.toUpperCase(),
+      zip: address.postalCode,
     };
-  });
+  }
+
+  function recipientPayload() {
+    return {
+      name: `${address.firstName} ${address.lastName}`,
+      address: address.addressLine,
+      firstline: address.addressLine,
+      email: address.email,
+      phone: address.phone,
+      city: address.city,
+      state: address.state.toUpperCase(),
+      zip: address.postalCode,
+    };
+  }
 
   async function handleAddressSubmit(values) {
     setAddress(values);
@@ -170,68 +206,85 @@ export function CheckoutView() {
   async function handleSelectShipping(option) {
     setSelectedOption(option);
     setClientSecret(null);
-    const result = await paymentIntentMutation.mutateAsync({
-      items: cartItems,
-      shipping: { price: option.priceTotal },
-    });
-    setClientSecret(result.clientSecret);
+    setOrderError(null);
+    try {
+      const result = await paymentIntentMutation.mutateAsync({
+        items: cartItems,
+        shipping: { price: option.priceTotal, carrier: option.carrierName },
+        discountCode: discountCode?.code,
+        // Sent so the API can still create the order if this tab closes
+        // between the card being charged and the order request below.
+        ...(address ? { billing: billingPayload(), recipient: recipientPayload() } : {}),
+      });
+      setClientSecret(result.clientSecret);
+    } catch (error) {
+      // e.g. the shipping quote expired while the page sat open.
+      setSelectedOption(null);
+      setOrderError(
+        error?.response?.data?.message ?? "We couldn't start the payment. Please try again."
+      );
+    }
   }
 
   async function handlePaymentConfirmed(paymentIntent) {
     setOrderError(null);
+    // POST /orders expects a shape distinct from the shipping-options call
+    // above: items key off `id` (not `variantId`) and carry a
+    // server-comparable line-total `price`; recipient/billing use
+    // firstline/city/state/zip, not the UPS-style AddressLine/City/
+    // StateProvinceCode/PostalCode the rate-quote endpoint needs. Verified
+    // against ESK_API's controller/orderController.js directly - the two
+    // endpoints are genuinely inconsistent, not a guess.
+    const body = {
+      billing: billingPayload(),
+      items: cartLines.map((line) => ({
+        id: line.id,
+        quantity: line.quantity,
+        price: line.lineTotal,
+      })),
+      recipient: recipientPayload(),
+      shipping: {
+        carrier: selectedOption.carrierName,
+        price: selectedOption.priceTotal,
+      },
+      discountCode: discountCode?.code,
+      paymentIntent: { id: paymentIntent.id, amount: paymentIntent.amount },
+    };
+
+    let order;
     try {
-      // POST /orders expects a shape distinct from the shipping-options call
-      // above: items key off `id` (not `variantId`) and carry a
-      // server-comparable line-total `price`; recipient/billing use
-      // firstline/city/state/zip, not the UPS-style AddressLine/City/
-      // StateProvinceCode/PostalCode the rate-quote endpoint needs. Verified
-      // against ESK_API's controller/orderController.js directly - the two
-      // endpoints are genuinely inconsistent, not a guess.
-      const order = await orderMutation.mutateAsync({
-        billing: {
-          firstname: address.firstName,
-          lastname: address.lastName,
-          email: address.email,
-          phone: address.phone,
-          firstline: address.addressLine,
-          city: address.city,
-          state: address.state.toUpperCase(),
-          zip: address.postalCode,
-        },
-        items: cartLines.map((line) => ({
-          id: line.id,
-          quantity: line.quantity,
-          price: line.lineTotal,
-        })),
-        recipient: {
-          name: `${address.firstName} ${address.lastName}`,
-          address: address.addressLine,
-          firstline: address.addressLine,
-          email: address.email,
-          phone: address.phone,
-          city: address.city,
-          state: address.state.toUpperCase(),
-          zip: address.postalCode,
-        },
-        shipping: {
-          carrier: selectedOption.carrierName,
-          price: selectedOption.priceTotal,
-        },
-        paymentIntent: { id: paymentIntent.id, amount: paymentIntent.amount },
-      });
-      // The raw Order model instance from the API isn't guaranteed to carry
-      // its line items back (createOrder returns the bare Order row); attach
-      // the client's own snapshot of what was purchased so the confirmation
-      // page has reliable data regardless of the response shape.
-      setLastOrder({ ...order, lines: cartLines, shippingOption: selectedOption });
-      clearCart();
-      router.push(`/order-confirmation/${order.orderNumber}`);
-    } catch (error) {
-      setOrderError(
-        error?.response?.data?.message ??
-          "We couldn't finalize your order. Please try again."
-      );
+      order = await orderMutation.mutateAsync(body);
+    } catch {
+      // The card has already been charged at this point. The request is safe
+      // to repeat (the API returns the same order for the same payment), so
+      // try once more before telling the shopper anything.
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        order = await orderMutation.mutateAsync(body);
+      } catch (error) {
+        setOrderError(
+          error?.response?.status === 400
+            ? (error.response.data?.message ?? "We couldn't finalize your order.")
+            : "Your payment went through and we're finalizing your order - you'll receive a confirmation email shortly. Please don't pay again."
+        );
+        return;
+      }
     }
+
+    // The API returns only { id, orderNumber }; attach the client's own
+    // snapshot of what was purchased for the confirmation page.
+    setLastOrder({
+      ...order,
+      lines: cartLines,
+      discountAmount: pricing.discountAmount,
+      discountCode: pricing.discountCode,
+      shippingOption: {
+        ...selectedOption,
+        priceTotal: pricing.freeShipping ? 0 : (selectedShippingPrice ?? 0),
+      },
+    });
+    clearCart();
+    router.push(`/order-confirmation/${order.orderNumber}`);
   }
 
   return (
@@ -280,7 +333,11 @@ export function CheckoutView() {
                         {option.carrierName}
                       </span>
                       <span className="font-semibold text-text-primary">
-                        {option.priceTotal != null ? `$${Number(option.priceTotal).toFixed(2)}` : '—'}
+                        {pricing.freeShipping
+                          ? 'Free'
+                          : option.priceTotal != null
+                            ? `$${Number(option.priceTotal).toFixed(2)}`
+                            : '—'}
                       </span>
                     </label>
                   ))
@@ -310,7 +367,7 @@ export function CheckoutView() {
         </div>
 
         <div>
-          <OrderSummary lines={cartLines} shippingPrice={selectedOption?.priceTotal ?? null} />
+          <OrderSummary pricing={pricing} shippingPrice={selectedShippingPrice} />
         </div>
       </div>
     </main>

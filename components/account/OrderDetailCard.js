@@ -28,10 +28,8 @@ export function OrderDetailCard({ order, kicker = 'My Account' }) {
   const shipment = order.shipment;
   const billing = order.billing;
   const cancelled = isCancelled(order);
-  const subtotal = items.reduce(
-    (sum, item) => sum + Number(item.price ?? 0) * Number(item.quantity ?? 0),
-    0
-  );
+  // An order item's `price` is the total for the line, not a unit price.
+  const subtotal = items.reduce((sum, item) => sum + Number(item.price ?? 0), 0);
   const amountRefunded = Number(order.amountRefunded ?? 0);
 
   function addItemToCart(item) {
@@ -146,11 +144,13 @@ export function OrderDetailCard({ order, kicker = 'My Account' }) {
                       </td>
                       <td className="py-3 text-text-muted">{item.quantity}</td>
                       <td className="py-3 text-text-muted">
-                        {item.price != null ? `$${Number(item.price).toFixed(2)}` : '—'}
+                        {item.price != null
+                          ? `$${(Number(item.price) / (Number(item.quantity) || 1)).toFixed(2)}`
+                          : '—'}
                       </td>
                       <td className="py-3 text-text-muted">
                         $
-                        {(Number(item.price ?? 0) * Number(item.quantity ?? 0)).toFixed(2)}
+                        {Number(item.price ?? 0).toFixed(2)}
                       </td>
                       <td className="py-3 text-right">
                         {item.variant_id && (

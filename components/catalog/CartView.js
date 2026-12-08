@@ -5,12 +5,9 @@ import Link from 'next/link';
 import { ShoppingBag, Trash2 } from 'lucide-react';
 import { useCartStore } from '@/stores/cartStore';
 import { useVariantsByIds } from '@/hooks/useVariantsByIds';
+import { useCartQuote } from '@/hooks/useCartQuote';
+import { priceCart } from '@/lib/cartPricing';
 import { QuantityInput } from './QuantityInput';
-
-function lineTotal(line, quantity, isPallet) {
-  const unitPrice = isPallet && line.palletPrice != null ? line.palletPrice : line.price;
-  return unitPrice != null ? unitPrice * quantity : null;
-}
 
 export function CartView() {
   const items = useCartStore((state) => state.items);
@@ -19,6 +16,10 @@ export function CartView() {
 
   const variantIds = items.map((item) => item.variantId);
   const { data: lines, isLoading, isError } = useVariantsByIds(variantIds);
+  const discountCode = useCartStore((state) => state.discountCode);
+  // Prices shown here are the API's: quantity tiers, account prices and the
+  // discount code are applied exactly as they will be at payment.
+  const { data: quote } = useCartQuote(items, discountCode?.code);
 
   if (items.length === 0) {
     return (
@@ -63,19 +64,8 @@ export function CartView() {
     );
   }
 
-  const linesByVariantId = new Map(lines.map((line) => [line.id, line]));
-  const cartLines = items
-    .map((item) => {
-      const line = linesByVariantId.get(item.variantId);
-      if (!line) return null;
-      return { ...line, quantity: item.quantity, isPallet: item.isPallet };
-    })
-    .filter(Boolean);
-
-  const subtotal = cartLines.reduce((total, line) => {
-    const amount = lineTotal(line, line.quantity, line.isPallet);
-    return total + (amount ?? 0);
-  }, 0);
+  const pricing = priceCart(items, lines, quote);
+  const cartLines = pricing.lines;
 
   return (
     <main className="mx-auto max-w-5xl px-6 py-16">
@@ -87,7 +77,7 @@ export function CartView() {
       <div className="mt-10 grid gap-10 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
         <ul className="divide-y divide-border">
           {cartLines.map((line) => {
-            const amount = lineTotal(line, line.quantity, line.isPallet);
+            const amount = line.lineTotal;
             return (
               <li key={`${line.id}-${line.isPallet}`} className="flex gap-4 py-6 first:pt-0">
                 <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-lg bg-button-secondary-bg">
@@ -128,8 +118,13 @@ export function CartView() {
                       />
                     </label>
                     {amount != null && (
-                      <p className="text-sm font-semibold text-text-primary">
+                      <p className="text-right text-sm font-semibold text-text-primary">
                         ${amount.toFixed(2)}
+                        {line.quantity > 1 && line.unitPrice != null && (
+                          <span className="block text-xs font-normal text-text-muted">
+                            ${line.unitPrice.toFixed(2)} each
+                          </span>
+                        )}
                       </p>
                     )}
                   </div>
@@ -148,10 +143,24 @@ export function CartView() {
               </h2>
               <div className="mt-4 flex justify-between text-sm">
                 <span className="text-text-muted">Subtotal</span>
-                <span className="font-semibold text-text-primary">${subtotal.toFixed(2)}</span>
+                <span className="font-semibold text-text-primary">${pricing.itemsSubtotal.toFixed(2)}</span>
               </div>
+              {pricing.discountAmount > 0 && (
+                <div className="mt-1 flex justify-between text-sm text-green-700">
+                  <span>Discount{pricing.discountCode ? ` (${pricing.discountCode})` : ''}</span>
+                  <span>-${pricing.discountAmount.toFixed(2)}</span>
+                </div>
+              )}
+              {pricing.freeShipping && (
+                <div className="mt-1 flex justify-between text-sm text-green-700">
+                  <span>Shipping</span>
+                  <span>Free</span>
+                </div>
+              )}
               <p className="mt-2 text-xs text-text-muted">
-                Shipping and tax are calculated at checkout.
+                {pricing.freeShipping
+                  ? 'This order ships free.'
+                  : 'Shipping is calculated at checkout.'}
               </p>
               <Link
                 href="/checkout"

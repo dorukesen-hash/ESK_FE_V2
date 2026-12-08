@@ -27,7 +27,8 @@ export function OrderConfirmationView({ orderNumber }) {
     (total, line) => total + (line.lineTotal ?? 0),
     0
   );
-  const shippingPrice = order.shippingOption?.priceTotal ?? 0;
+  const shippingPrice = Number(order.shippingOption?.priceTotal) || 0;
+  const discountAmount = Number(order.discountAmount) || 0;
 
   return (
     <main className="mx-auto max-w-2xl px-6 py-16">
@@ -71,13 +72,19 @@ export function OrderConfirmationView({ orderNumber }) {
             <span className="text-text-muted">Subtotal</span>
             <span className="text-text-primary">${subtotal.toFixed(2)}</span>
           </div>
+          {discountAmount > 0 && (
+            <div className="flex justify-between text-green-700">
+              <span>Discount{order.discountCode ? ` (${order.discountCode})` : ''}</span>
+              <span>-${discountAmount.toFixed(2)}</span>
+            </div>
+          )}
           <div className="flex justify-between">
             <span className="text-text-muted">Shipping</span>
             <span className="text-text-primary">${shippingPrice.toFixed(2)}</span>
           </div>
           <div className="flex justify-between pt-2 text-base font-bold">
             <span className="text-text-primary">Total</span>
-            <span className="text-text-primary">${(subtotal + shippingPrice).toFixed(2)}</span>
+            <span className="text-text-primary">${(subtotal - discountAmount + shippingPrice).toFixed(2)}</span>
           </div>
         </div>
       </div>

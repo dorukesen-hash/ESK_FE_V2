@@ -5,7 +5,12 @@ import { useCartStore } from '@/stores/cartStore';
 import { useUIStore } from '@/stores/uiStore';
 import { useVariantsByIds } from '@/hooks/useVariantsByIds';
 import { useValidateDiscountCode } from '@/hooks/useValidateDiscountCode';
+import { useCartQuote } from '@/hooks/useCartQuote';
 import { CartDrawer } from './CartDrawer';
+
+vi.mock('@/hooks/useCartQuote', () => ({
+  useCartQuote: vi.fn(),
+}));
 
 vi.mock('@/hooks/useVariantsByIds', () => ({
   useVariantsByIds: vi.fn(),
@@ -17,6 +22,7 @@ vi.mock('@/hooks/useValidateDiscountCode', () => ({
 
 describe('CartDrawer', () => {
   beforeEach(() => {
+    useCartQuote.mockReturnValue({ data: undefined });
     useCartStore.getState().clear();
     useUIStore.setState({ isCartDrawerOpen: false });
     useVariantsByIds.mockReturnValue({ data: undefined, isLoading: false, isError: false });
@@ -83,7 +89,7 @@ describe('CartDrawer', () => {
     });
     useUIStore.setState({ isCartDrawerOpen: true });
     render(<CartDrawer />);
-    expect(screen.getByText('Add $1500.00 more for free shipping')).toBeInTheDocument();
+    expect(screen.getByText('Add $500.00 more for free shipping')).toBeInTheDocument();
   });
 
   it('shows free shipping unlocked once the threshold is met', () => {
@@ -114,6 +120,16 @@ describe('CartDrawer', () => {
       message: null,
     });
     useValidateDiscountCode.mockReturnValue({ mutateAsync, isPending: false });
+    // The amounts shown come from the server quote for the cart + code.
+    useCartQuote.mockImplementation((items, code) => ({
+      data: {
+        lines: [{ variantId: 327, quantity: 1, unitPrice: 500, lineTotal: 500 }],
+        discountCode: code ?? null,
+        discountAmount: code ? 50 : 0,
+        freeShipping: false,
+        freeShippingThreshold: 1000,
+      },
+    }));
     useUIStore.setState({ isCartDrawerOpen: true });
     render(<CartDrawer />);
 

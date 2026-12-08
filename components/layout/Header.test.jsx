@@ -13,6 +13,10 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push }),
 }));
 
+vi.mock('@/hooks/useCartQuote', () => ({
+  useCartQuote: vi.fn(() => ({ data: undefined })),
+}));
+
 vi.mock('@/hooks/useVariantsByIds', () => ({
   useVariantsByIds: vi.fn(),
 }));

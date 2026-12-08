@@ -65,7 +65,8 @@ describe('OrderDetailCard', () => {
     expect(screen.getByText('UPS ·')).toBeInTheDocument();
     expect(screen.getAllByText('TRACK123').length).toBeGreaterThan(0);
     expect(screen.getByText('$162.50')).toBeInTheDocument();
-    expect(screen.getByText('$150.00')).toBeInTheDocument();
+    expect(screen.getByText('$100.00')).toBeInTheDocument();
+    expect(screen.getByText('$25.00')).toBeInTheDocument();
     expect(screen.getAllByText(/Garland, TX, 75042/).length).toBeGreaterThan(0);
   });
 

@@ -5,6 +5,10 @@ import { useCartStore } from '@/stores/cartStore';
 import { useVariantsByIds } from '@/hooks/useVariantsByIds';
 import { CartView } from './CartView';
 
+vi.mock('@/hooks/useCartQuote', () => ({
+  useCartQuote: vi.fn(() => ({ data: undefined })),
+}));
+
 vi.mock('@/hooks/useVariantsByIds', () => ({
   useVariantsByIds: vi.fn(),
 }));
