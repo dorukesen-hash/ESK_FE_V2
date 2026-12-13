@@ -30,7 +30,7 @@ export function HeroBanner() {
 
         {/* Text panel */}
         <div className="relative z-10 flex w-full flex-col justify-center px-6 py-10 sm:w-[46%] sm:px-10 sm:py-0 lg:px-14">
-          <p className="text-xs font-bold uppercase tracking-[0.3em] text-accent">
+          <p className="text-xs font-bold uppercase tracking-[0.3em] text-on-ink-accent">
             {SLIDE.kicker}
           </p>
           <h1 className="mt-4 text-3xl font-extrabold leading-[1.05] tracking-tight text-white sm:text-4xl lg:text-5xl">
@@ -43,12 +43,12 @@ export function HeroBanner() {
             href={SLIDE.cta.href}
             className="group mt-7 inline-flex items-center gap-2 text-sm font-semibold text-white"
           >
-            <span className="border-b border-accent pb-0.5 transition-colors group-hover:text-accent">
+            <span className="border-b border-accent pb-0.5 transition-colors group-hover:text-on-ink-accent">
               {SLIDE.cta.label}
             </span>
             <ArrowRight
               aria-hidden="true"
-              className="h-4 w-4 text-accent transition-transform group-hover:translate-x-1"
+              className="h-4 w-4 text-on-ink-accent transition-transform group-hover:translate-x-1"
             />
           </Link>
         </div>

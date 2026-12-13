@@ -1,6 +1,7 @@
 import { Inter } from 'next/font/google';
 import './globals.css';
 import { Providers } from './providers';
+import { SITE_URL } from '@/lib/seo';
 
 const inter = Inter({
   subsets: ['latin'],
@@ -8,8 +9,10 @@ const inter = Inter({
 });
 
 export const metadata = {
-  title: 'ESK Packaging',
-  description: 'Industrial packaging products storefront.',
+  metadataBase: new URL(SITE_URL),
+  title: { default: 'ESK Packaging | Industrial Packaging Supplies', template: '%s | ESK Packaging' },
+  description:
+    'Strapping, load securement, edge protection, boxes and mailers for industrial shippers. Volume pricing, shipped from Dallas, TX.',
 };
 
 export default function RootLayout({ children }) {

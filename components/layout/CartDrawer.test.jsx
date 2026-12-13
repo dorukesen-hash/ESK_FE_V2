@@ -41,14 +41,14 @@ describe('CartDrawer', () => {
   });
 
   it('shows a fallback label while variant details are still loading', () => {
-    useCartStore.getState().addItem(327, 2, false);
+    useCartStore.getState().addItem(327, 2);
     useUIStore.setState({ isCartDrawerOpen: true });
     render(<CartDrawer />);
     expect(screen.getByText('Item 327')).toBeInTheDocument();
   });
 
   it('shows the real title/image once loaded, and removes the line on click', async () => {
-    useCartStore.getState().addItem(327, 2, false);
+    useCartStore.getState().addItem(327, 2);
     useVariantsByIds.mockReturnValue({
       data: [
         {
@@ -81,7 +81,7 @@ describe('CartDrawer', () => {
   });
 
   it('shows how much more is needed for free shipping when under the threshold', () => {
-    useCartStore.getState().addItem(327, 1, false);
+    useCartStore.getState().addItem(327, 1);
     useVariantsByIds.mockReturnValue({
       data: [{ id: 327, title: 'Composite Strapping', price: 500 }],
       isLoading: false,
@@ -93,7 +93,7 @@ describe('CartDrawer', () => {
   });
 
   it('shows free shipping unlocked once the threshold is met', () => {
-    useCartStore.getState().addItem(327, 5, false);
+    useCartStore.getState().addItem(327, 5);
     useVariantsByIds.mockReturnValue({
       data: [{ id: 327, title: 'Composite Strapping', price: 500 }],
       isLoading: false,
@@ -105,7 +105,7 @@ describe('CartDrawer', () => {
   });
 
   it('applies a valid coupon and shows the discount against the subtotal', async () => {
-    useCartStore.getState().addItem(327, 1, false);
+    useCartStore.getState().addItem(327, 1);
     useVariantsByIds.mockReturnValue({
       data: [{ id: 327, title: 'Composite Strapping', price: 500 }],
       isLoading: false,
@@ -154,7 +154,7 @@ describe('CartDrawer', () => {
   });
 
   it('shows an error when the coupon code is invalid', async () => {
-    useCartStore.getState().addItem(327, 1, false);
+    useCartStore.getState().addItem(327, 1);
     useVariantsByIds.mockReturnValue({
       data: [{ id: 327, title: 'Composite Strapping', price: 500 }],
       isLoading: false,
@@ -175,7 +175,7 @@ describe('CartDrawer', () => {
   });
 
   it('lets the applied coupon be removed', async () => {
-    useCartStore.getState().addItem(327, 1, false);
+    useCartStore.getState().addItem(327, 1);
     useCartStore.getState().applyDiscountCode({
       code: 'SAVE10',
       type: 'percent',
@@ -193,5 +193,49 @@ describe('CartDrawer', () => {
     expect(screen.getByText('SAVE10 applied')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
     expect(useCartStore.getState().discountCode).toBeNull();
+  });
+
+  it('counts the discount toward the free-shipping bar', () => {
+    useCartStore.getState().addItem(327, 1);
+    useVariantsByIds.mockReturnValue({
+      data: [{ id: 327, title: 'Composite Strapping', price: 1100 }],
+      isLoading: false,
+      isError: false,
+    });
+    useCartQuote.mockReturnValue({
+      data: {
+        lines: [{ variantId: 327, quantity: 1, unitPrice: 1100, lineTotal: 1100 }],
+        discountCode: 'SAVE200',
+        discountAmount: 200,
+        freeShipping: false,
+        freeShippingThreshold: 1000,
+      },
+    });
+    useUIStore.setState({ isCartDrawerOpen: true });
+    render(<CartDrawer />);
+    expect(screen.getByText('Add $100.00 more for free shipping')).toBeInTheDocument();
+  });
+
+  it('drops a code the API no longer accepts and says why in the coupon form', async () => {
+    useCartStore.getState().addItem(327, 1);
+    useCartStore.getState().applyDiscountCode({ code: 'OLD10', type: 'percent', value: 10 });
+    useVariantsByIds.mockReturnValue({
+      data: [{ id: 327, title: 'Composite Strapping', price: 500 }],
+      isLoading: false,
+      isError: false,
+    });
+    useCartQuote.mockReturnValue({
+      data: {
+        lines: [{ variantId: 327, quantity: 1, unitPrice: 500, lineTotal: 500 }],
+        discountAmount: 0,
+        rejectedDiscountCode: { code: 'OLD10', message: 'This discount code has expired.' },
+      },
+    });
+    useUIStore.setState({ isCartDrawerOpen: true });
+    render(<CartDrawer />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('This discount code has expired.');
+    expect(useCartStore.getState().discountCode).toBeNull();
+    expect(screen.getByLabelText('Discount code')).toBeInTheDocument();
   });
 });

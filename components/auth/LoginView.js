@@ -10,6 +10,7 @@ import { useLogin } from '@/hooks/useLogin';
 import { useAuthStore } from '@/stores/authStore';
 import { useLoginMemoryStore } from '@/stores/loginMemoryStore';
 import { AuthShell } from './AuthShell';
+import { ResendVerification } from './ResendVerification';
 import { AuthDivider } from './AuthDivider';
 import { GoogleLoginButton } from './GoogleLoginButton';
 
@@ -26,6 +27,7 @@ export function LoginView() {
   const setUser = useAuthStore((state) => state.setUser);
   const loginMutation = useLogin();
   const [serverError, setServerError] = useState(null);
+  const [unverifiedEmail, setUnverifiedEmail] = useState(null);
   const lastEmail = useLoginMemoryStore((state) => state.lastEmail);
   const lastMethod = useLoginMemoryStore((state) => state.lastMethod);
   const remember = useLoginMemoryStore((state) => state.remember);
@@ -51,12 +53,16 @@ export function LoginView() {
 
   async function onSubmit(values) {
     setServerError(null);
+    setUnverifiedEmail(null);
     try {
       const user = await loginMutation.mutateAsync(values);
       remember(values.email, 'password');
       setUser(user);
       router.push('/account');
     } catch (error) {
+      setUnverifiedEmail(
+        error?.response?.data?.code === 'EMAIL_NOT_VERIFIED' ? values.email : null
+      );
       setServerError(
         error?.response?.data?.message ?? 'Login failed. Please try again.'
       );
@@ -89,7 +95,7 @@ export function LoginView() {
           <label htmlFor="email" className="text-sm font-medium text-text-primary">
             Email
           </label>
-          <input id="email" type="email" {...register('email')} className={fieldClass} />
+          <input id="email" type="email" autoComplete="email" {...register('email')} className={fieldClass} />
           {errors.email && (
             <p className="mt-1 text-xs text-red-600">{errors.email.message}</p>
           )}
@@ -102,6 +108,7 @@ export function LoginView() {
           <input
             id="password"
             type="password"
+            autoComplete="current-password"
             {...register('password')}
             className={fieldClass}
           />
@@ -110,7 +117,8 @@ export function LoginView() {
           )}
         </div>
 
-        {serverError && <p className="text-sm text-red-600">{serverError}</p>}
+        {serverError && <p role="alert" className="text-sm text-red-600">{serverError}</p>}
+        {unverifiedEmail && <ResendVerification email={unverifiedEmail} />}
 
         <button
           type="submit"

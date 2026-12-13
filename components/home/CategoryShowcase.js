@@ -59,7 +59,7 @@ function CategoryTile({ tree, node, index, total }) {
           />
         )}
         <div className="absolute -bottom-6 -left-6 h-16 w-16 rotate-45 bg-ink" />
-        <span className="absolute bottom-2 left-2 text-xs font-bold text-accent">
+        <span className="absolute bottom-2 left-2 text-xs font-bold text-on-ink-accent">
           {String(index + 1).padStart(2, '0')}
         </span>
       </div>

@@ -8,6 +8,7 @@ import { useVariantsByIds } from '@/hooks/useVariantsByIds';
 import { useCartQuote } from '@/hooks/useCartQuote';
 import { priceCart } from '@/lib/cartPricing';
 import { QuantityInput } from './QuantityInput';
+import { CartLineNotice } from './CartLineNotice';
 
 export function CartView() {
   const items = useCartStore((state) => state.items);
@@ -45,7 +46,7 @@ export function CartView() {
           <div className="space-y-4">
             {items.map((item) => (
               <div
-                key={`${item.variantId}-${item.isPallet}`}
+                key={item.variantId}
                 className="h-24 animate-pulse rounded-lg bg-button-secondary-bg"
               />
             ))}
@@ -79,7 +80,7 @@ export function CartView() {
           {cartLines.map((line) => {
             const amount = line.lineTotal;
             return (
-              <li key={`${line.id}-${line.isPallet}`} className="flex gap-4 py-6 first:pt-0">
+              <li key={line.id} className="flex gap-4 py-6 first:pt-0">
                 <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-lg bg-button-secondary-bg">
                   {line.image && (
                     <Image src={line.image} alt="" fill sizes="96px" className="object-cover" />
@@ -95,7 +96,7 @@ export function CartView() {
                     </Link>
                     <button
                       type="button"
-                      onClick={() => removeItem(line.id, line.isPallet)}
+                      onClick={() => removeItem(line.id)}
                       aria-label={`Remove ${line.title} from cart`}
                       className="-mr-2.5 -mt-2.5 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center text-text-muted transition-colors hover:text-red-600"
                     >
@@ -105,15 +106,16 @@ export function CartView() {
                   {line.sku && (
                     <p className="mt-0.5 text-xs text-text-muted">SKU: {line.sku}</p>
                   )}
-                  {line.isPallet && (
-                    <p className="mt-0.5 text-xs text-text-muted">Full pallet</p>
+                  {line.palletQuantity != null && line.quantity >= line.palletQuantity && (
+                    <p className="mt-0.5 text-xs text-text-muted">Full-pallet price</p>
                   )}
                   <div className="mt-3 flex items-end justify-between gap-3">
                     <label className="flex items-center gap-2 text-xs text-text-muted">
                       Qty
                       <QuantityInput
                         value={line.quantity}
-                        onChange={(quantity) => updateQuantity(line.id, quantity, line.isPallet)}
+                        min={line.minQuantity}
+                        onChange={(quantity) => updateQuantity(line.id, quantity)}
                         className="h-9 w-16 rounded-md border border-border px-2 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary"
                       />
                     </label>
@@ -128,6 +130,10 @@ export function CartView() {
                       </p>
                     )}
                   </div>
+                  <CartLineNotice
+                    line={line}
+                    onSetQuantity={(quantity) => updateQuantity(line.id, quantity)}
+                  />
                 </div>
               </li>
             );
@@ -141,6 +147,7 @@ export function CartView() {
               <h2 className="text-sm font-bold uppercase tracking-wide text-text-primary">
                 Order Summary
               </h2>
+              <div aria-live="polite">
               <div className="mt-4 flex justify-between text-sm">
                 <span className="text-text-muted">Subtotal</span>
                 <span className="font-semibold text-text-primary">${pricing.itemsSubtotal.toFixed(2)}</span>
@@ -162,12 +169,28 @@ export function CartView() {
                   ? 'This order ships free.'
                   : 'Shipping is calculated at checkout.'}
               </p>
-              <Link
-                href="/checkout"
-                className="mt-6 flex h-12 items-center justify-center rounded-full bg-accent text-sm font-semibold text-accent-foreground transition-colors hover:bg-accent-hover"
-              >
-                Proceed to Checkout
-              </Link>
+              </div>
+              {pricing.isBlocked ? (
+                <>
+                  <button
+                    type="button"
+                    disabled
+                    className="mt-6 flex h-12 w-full cursor-not-allowed items-center justify-center rounded-full bg-accent text-sm font-semibold text-accent-foreground opacity-50"
+                  >
+                    Proceed to Checkout
+                  </button>
+                  <p className="mt-2 text-xs text-red-600">
+                    Fix the highlighted items above to continue.
+                  </p>
+                </>
+              ) : (
+                <Link
+                  href="/checkout"
+                  className="mt-6 flex h-12 items-center justify-center rounded-full bg-accent text-sm font-semibold text-accent-foreground transition-colors hover:bg-accent-hover"
+                >
+                  Proceed to Checkout
+                </Link>
+              )}
             </div>
           </div>
         </div>

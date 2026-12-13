@@ -26,8 +26,19 @@ function Field({ id, label, register, error, ...props }) {
       <label htmlFor={id} className="text-sm font-medium text-text-primary">
         {label}
       </label>
-      <input id={id} {...register} className={fieldClass} {...props} />
-      {error && <p className="mt-1 text-xs text-red-600">{error.message}</p>}
+      <input
+        id={id}
+        {...register}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${id}-error` : undefined}
+        className={fieldClass}
+        {...props}
+      />
+      {error && (
+        <p id={`${id}-error`} className="mt-1 text-xs text-red-600">
+          {error.message}
+        </p>
+      )}
     </div>
   );
 }

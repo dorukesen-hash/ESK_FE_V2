@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { LayoutDashboard, Package, MapPin, FileText, LogOut } from 'lucide-react';
 import { useLogout } from '@/hooks/useLogout';
 import { useAuthStore } from '@/stores/authStore';
+import { useLastOrderStore } from '@/stores/lastOrderStore';
 
 const links = [
   { href: '/account', label: 'Overview', icon: LayoutDashboard },
@@ -39,6 +40,8 @@ export function AccountSidebar() {
     // users to /login half the time and to / the other half. Let
     // AuthGuard own the redirect.
     clearUser();
+    // The last checkout's client secret must not outlive the login on a shared computer.
+    useLastOrderStore.getState().clear();
   }
 
   return (

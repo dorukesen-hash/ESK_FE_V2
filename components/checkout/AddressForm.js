@@ -11,12 +11,16 @@ const schema = yup.object({
   email: yup.string().email('Enter a valid email').required('Email is required'),
   phone: yup.string().required('Phone is required'),
   addressLine: yup.string().required('Address is required'),
+  addressLine2: yup.string(),
   city: yup.string().required('City is required'),
   state: yup
     .string()
     .required('State is required')
-    .length(2, 'Use the 2-letter state code'),
-  postalCode: yup.string().required('ZIP code is required'),
+    .matches(/^[A-Za-z]{2}$/, { message: 'Use the 2-letter state code', excludeEmptyString: true }),
+  postalCode: yup
+    .string()
+    .required('ZIP code is required')
+    .matches(/^\d{5}(-\d{4})?$/, { message: 'Enter a 5-digit ZIP code', excludeEmptyString: true }),
 });
 
 const fieldClass =
@@ -28,14 +32,28 @@ function Field({ id, label, register, error, ...props }) {
       <label htmlFor={id} className="text-sm font-medium text-text-primary">
         {label}
       </label>
-      <input id={id} {...register} className={fieldClass} {...props} />
-      {error && <p className="mt-1 text-xs text-red-600">{error.message}</p>}
+      <input
+        id={id}
+        {...register}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${id}-error` : undefined}
+        className={fieldClass}
+        {...props}
+      />
+      {error && (
+        <p id={`${id}-error`} className="mt-1 text-xs text-red-600">
+          {error.message}
+        </p>
+      )}
     </div>
   );
 }
 
+// onChange: any field (or the saved-address choice) changed - what the caller
+// fetched for the last submitted address no longer matches the form.
 export function AddressForm({
   onSubmit,
+  onChange,
   isSubmitting,
   defaultValues,
   addresses = [],
@@ -66,7 +84,7 @@ export function AddressForm({
   }, [defaultValues, reset]);
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+    <form onSubmit={handleSubmit(onSubmit)} onChange={onChange} className="space-y-4" noValidate>
       {addresses.length > 1 && (
         <div>
           <label htmlFor="savedAddress" className="text-sm font-medium text-text-primary">
@@ -88,29 +106,40 @@ export function AddressForm({
       )}
 
       <div className="grid grid-cols-2 gap-4">
-        <Field id="firstName" label="First name" register={register('firstName')} error={errors.firstName} />
-        <Field id="lastName" label="Last name" register={register('lastName')} error={errors.lastName} />
+        <Field id="firstName" label="First name" autoComplete="given-name" register={register('firstName')} error={errors.firstName} />
+        <Field id="lastName" label="Last name" autoComplete="family-name" register={register('lastName')} error={errors.lastName} />
       </div>
-      <Field id="email" label="Email" type="email" register={register('email')} error={errors.email} />
-      <Field id="phone" label="Phone" register={register('phone')} error={errors.phone} />
+      <Field id="email" label="Email" type="email" autoComplete="email" register={register('email')} error={errors.email} />
+      <Field id="phone" label="Phone" type="tel" autoComplete="tel" register={register('phone')} error={errors.phone} />
       <Field
         id="addressLine"
         label="Address"
+        autoComplete="address-line1"
         register={register('addressLine')}
         error={errors.addressLine}
       />
+      <Field
+        id="addressLine2"
+        label="Apt, suite, unit, company (optional)"
+        autoComplete="address-line2"
+        register={register('addressLine2')}
+        error={errors.addressLine2}
+      />
       <div className="grid grid-cols-3 gap-4">
-        <Field id="city" label="City" register={register('city')} error={errors.city} />
+        <Field id="city" label="City" autoComplete="address-level2" register={register('city')} error={errors.city} />
         <Field
           id="state"
           label="State"
           placeholder="TX"
+          autoComplete="address-level1"
           register={register('state')}
           error={errors.state}
         />
         <Field
           id="postalCode"
           label="ZIP"
+          inputMode="numeric"
+          autoComplete="postal-code"
           register={register('postalCode')}
           error={errors.postalCode}
         />

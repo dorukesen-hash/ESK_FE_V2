@@ -143,12 +143,12 @@ describe('VariantsTable', () => {
     await userEvent.click(desktopAdd);
 
     expect(useCartStore.getState().items).toEqual([
-      { variantId: 327, quantity: 3, isPallet: false },
+      { variantId: 327, quantity: 3 },
     ]);
     expect(useUIStore.getState().isCartDrawerOpen).toBe(true);
   });
 
-  it('auto-detects a pallet order once quantity reaches the pallet threshold', async () => {
+  it('adds a pallet quantity as an ordinary line (the API prices it)', async () => {
     render(
       <VariantsTable
         productSlug="composite-strapping"
@@ -171,7 +171,7 @@ describe('VariantsTable', () => {
     await userEvent.click(desktopAdd);
 
     expect(useCartStore.getState().items).toEqual([
-      { variantId: 327, quantity: 10, isPallet: true },
+      { variantId: 327, quantity: 10 },
     ]);
   });
 

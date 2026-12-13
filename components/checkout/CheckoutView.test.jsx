@@ -1,13 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useCartStore } from '@/stores/cartStore';
 import { useAuthStore } from '@/stores/authStore';
 import { useAddresses } from '@/hooks/useAddresses';
 import { useVariantsByIds } from '@/hooks/useVariantsByIds';
+import { useCartQuote } from '@/hooks/useCartQuote';
 import { useShippingOptions } from '@/hooks/useShippingOptions';
-import { useCreatePaymentIntent } from '@/hooks/useCreatePaymentIntent';
-import { useCreateOrder } from '@/hooks/useCreateOrder';
+import { useLastOrderStore } from '@/stores/lastOrderStore';
+import { useCreateCheckoutSession } from '@/hooks/useCheckoutSession';
 import { CheckoutView } from './CheckoutView';
 
 vi.mock('next/navigation', () => ({
@@ -17,8 +18,10 @@ vi.mock('@/hooks/useAddresses', () => ({ useAddresses: vi.fn() }));
 vi.mock('@/hooks/useVariantsByIds', () => ({ useVariantsByIds: vi.fn() }));
 vi.mock('@/hooks/useCartQuote', () => ({ useCartQuote: vi.fn(() => ({ data: undefined })) }));
 vi.mock('@/hooks/useShippingOptions', () => ({ useShippingOptions: vi.fn() }));
-vi.mock('@/hooks/useCreatePaymentIntent', () => ({ useCreatePaymentIntent: vi.fn() }));
-vi.mock('@/hooks/useCreateOrder', () => ({ useCreateOrder: vi.fn() }));
+vi.mock('@/hooks/useCheckoutSession', () => ({
+  useCreateCheckoutSession: vi.fn(),
+  fetchCheckoutStatus: vi.fn(),
+}));
 
 async function fillAddressForm() {
   await userEvent.type(screen.getByLabelText('First name'), 'Jane');
@@ -31,14 +34,27 @@ async function fillAddressForm() {
   await userEvent.type(screen.getByLabelText('ZIP'), '75201');
 }
 
+async function submitAddress() {
+  await fillAddressForm();
+  await userEvent.click(screen.getByRole('button', { name: 'Get Shipping Rates' }));
+}
+
+const upsOption = { carrierName: 'UPS Ground', priceTotal: 12.5 };
+
+function ratesReady(overrides = {}) {
+  return { isPending: false, isSuccess: true, isError: false, data: [upsOption], ...overrides };
+}
+
 describe('CheckoutView', () => {
   const mutate = vi.fn();
   const mutateAsync = vi.fn();
 
   beforeEach(() => {
     useCartStore.getState().clear();
+    useLastOrderStore.getState().clear();
     mutate.mockClear();
-    mutateAsync.mockClear();
+    mutateAsync.mockReset();
+    useCartQuote.mockReturnValue({ data: undefined });
     useAuthStore.setState({ user: null, isLoading: false });
     useAddresses.mockReturnValue({ data: undefined });
     useVariantsByIds.mockReturnValue({ data: [] });
@@ -49,8 +65,7 @@ describe('CheckoutView', () => {
       isError: false,
       data: [],
     });
-    useCreatePaymentIntent.mockReturnValue({ mutateAsync, isPending: false });
-    useCreateOrder.mockReturnValue({ mutateAsync, isPending: false });
+    useCreateCheckoutSession.mockReturnValue({ mutateAsync, isPending: false });
   });
 
   it('shows an empty-cart message when there is nothing to check out', () => {
@@ -59,8 +74,8 @@ describe('CheckoutView', () => {
   });
 
   it('renders order summary lines from the cart and variant data', () => {
-    useCartStore.getState().addItem(327, 2, false);
-    useCartStore.getState().addItem(405, 1, false);
+    useCartStore.getState().addItem(327, 2);
+    useCartStore.getState().addItem(405, 1);
     useVariantsByIds.mockReturnValue({
       data: [
         { id: 327, title: 'Composite Strapping', sku: 'CC40/2', price: 68, palletPrice: null, unit: 'Coils' },
@@ -80,13 +95,15 @@ describe('CheckoutView', () => {
     expect(
       screen.getByText('Subtotal').nextElementSibling
     ).toHaveTextContent('$141.00');
-    expect(screen.getByText('Total').nextElementSibling).toHaveTextContent(
-      '$141.00'
-    );
+    // Nothing is charged yet: the figure is an estimate and says so.
+    expect(
+      screen.getByText('Estimated total (before shipping)').nextElementSibling
+    ).toHaveTextContent('$141.00');
+    expect(screen.queryByText(/amount charged at payment/)).not.toBeInTheDocument();
   });
 
   it('requests shipping options with the entered address on submit', async () => {
-    useCartStore.getState().addItem(327, 1, false);
+    useCartStore.getState().addItem(327, 1);
     render(<CheckoutView />);
 
     await fillAddressForm();
@@ -99,12 +116,12 @@ describe('CheckoutView', () => {
         StateProvinceCode: 'TX',
         PostalCode: '75201',
       },
-      items: [{ variantId: 327, quantity: 1, isPallet: false }],
+      items: [{ variantId: 327, quantity: 1 }],
     });
   });
 
-  it('shows a message when no shipping options come back for the address', () => {
-    useCartStore.getState().addItem(327, 1, false);
+  it('shows a message with a way forward when no shipping options come back for the address', async () => {
+    useCartStore.getState().addItem(327, 1);
     useShippingOptions.mockReturnValue({
       mutate,
       isPending: false,
@@ -113,13 +130,16 @@ describe('CheckoutView', () => {
       data: [],
     });
     render(<CheckoutView />);
+    await submitAddress();
     expect(
-      screen.getByText('No shipping options are available for this address right now.')
+      screen.getByText(/No shipping options are available for this address right now\./)
     ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Request a quote' })).toHaveAttribute('href', '/quote');
   });
 
-  it('creates a payment intent and reveals payment once a shipping option is chosen', async () => {
-    useCartStore.getState().addItem(327, 1, false);
+  it('starts a checkout session with the address and chosen rate, then reveals payment and shows the charged total', async () => {
+    useCartStore.getState().addItem(327, 1);
+    useVariantsByIds.mockReturnValue({ data: [{ id: 327, title: 'Composite Strapping', price: 68 }] });
     useShippingOptions.mockReturnValue({
       mutate,
       isPending: false,
@@ -127,28 +147,73 @@ describe('CheckoutView', () => {
       isError: false,
       data: [{ carrierName: 'UPS Ground', priceTotal: 12.5 }],
     });
-    mutateAsync.mockResolvedValue({ clientSecret: 'pi_123_secret' });
+    mutateAsync.mockResolvedValue({ paymentIntentId: 'pi_123', clientSecret: 'pi_123_secret', total: 80.5 });
     render(<CheckoutView />);
 
+    await fillAddressForm();
+    await userEvent.click(screen.getByRole('button', { name: 'Get Shipping Rates' }));
     await userEvent.click(screen.getByRole('radio'));
 
     expect(mutateAsync).toHaveBeenCalledWith({
-      items: [{ variantId: 327, quantity: 1, isPallet: false }],
+      items: [{ variantId: 327, quantity: 1 }],
       shipping: { price: 12.5, carrier: 'UPS Ground' },
       discountCode: undefined,
+      billing: {
+        firstname: 'Jane', lastname: 'Doe', email: 'jane@example.com', phone: '5551234567',
+        firstline: '123 Main St', city: 'Dallas', state: 'TX', zip: '75201',
+      },
+      recipient: {
+        name: 'Jane Doe', address: '123 Main St', firstline: '123 Main St', email: 'jane@example.com',
+        phone: '5551234567', city: 'Dallas', state: 'TX', zip: '75201',
+      },
+      session: undefined,
     });
     expect(await screen.findByText(/Payment is not configured yet/)).toBeInTheDocument();
+    expect(screen.getByText('Total').nextElementSibling).toHaveTextContent('$80.50');
+    expect(screen.getByText(/amount charged at payment/)).toBeInTheDocument();
+    expect(useLastOrderStore.getState().session).toEqual({ paymentIntentId: 'pi_123', clientSecret: 'pi_123_secret' });
+
+    // Picking again replaces the session instead of opening a second one.
+    await userEvent.click(screen.getByRole('radio'));
+  });
+
+  it('shows the reason when the API refuses to start the payment', async () => {
+    useCartStore.getState().addItem(327, 1);
+    useShippingOptions.mockReturnValue({
+      mutate, isPending: false, isSuccess: true, isError: false,
+      data: [{ carrierName: 'UPS Ground', priceTotal: 12.5 }],
+    });
+    mutateAsync.mockRejectedValue({ response: { data: { message: 'Only 0 of CC40 left in stock.' } } });
+    render(<CheckoutView />);
+
+    await fillAddressForm();
+    await userEvent.click(screen.getByRole('button', { name: 'Get Shipping Rates' }));
+    await userEvent.click(screen.getByRole('radio'));
+
+    expect(await screen.findByText('Only 0 of CC40 left in stock.')).toBeInTheDocument();
+  });
+
+  it('sends the shopper back to the cart instead of the form when an item cannot be bought', () => {
+    useCartStore.getState().addItem(327, 1);
+    useVariantsByIds.mockReturnValue({
+      data: [{ id: 327, title: 'Composite Strapping', price: 68, minQuantity: 5, available: true }],
+    });
+    render(<CheckoutView />);
+
+    expect(screen.getByRole('heading', { name: 'Some items in your cart need attention' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Review your cart' })).toHaveAttribute('href', '/cart');
+    expect(screen.queryByLabelText('First name')).not.toBeInTheDocument();
   });
 
   it('leaves the form blank for a guest (not logged in)', () => {
-    useCartStore.getState().addItem(327, 1, false);
+    useCartStore.getState().addItem(327, 1);
     render(<CheckoutView />);
     expect(screen.getByLabelText('First name')).toHaveValue('');
     expect(useAddresses).toHaveBeenCalledWith({ enabled: false });
   });
 
   it("prefills name/email from the logged-in user and the most recently saved address", () => {
-    useCartStore.getState().addItem(327, 1, false);
+    useCartStore.getState().addItem(327, 1);
     useAuthStore.setState({
       user: { id: 1, name: 'Jane', surname: 'Doe', email: 'jane@example.com' },
       isLoading: false,
@@ -170,7 +235,7 @@ describe('CheckoutView', () => {
   });
 
   it('does not crash prefilling for a logged-in user with zero saved addresses', () => {
-    useCartStore.getState().addItem(327, 1, false);
+    useCartStore.getState().addItem(327, 1);
     useAuthStore.setState({ user: { id: 1, name: 'Jane', surname: 'Doe', email: 'jane@example.com' }, isLoading: false });
     useAddresses.mockReturnValue({ data: [] });
     render(<CheckoutView />);
@@ -179,7 +244,7 @@ describe('CheckoutView', () => {
   });
 
   it('switching the saved-address selector updates the prefilled fields to match the newly selected address', async () => {
-    useCartStore.getState().addItem(327, 1, false);
+    useCartStore.getState().addItem(327, 1);
     useAuthStore.setState({ user: { id: 1, name: 'Jane', surname: 'Doe', email: 'jane@example.com' }, isLoading: false });
     useAddresses.mockReturnValue({
       data: [
@@ -198,7 +263,7 @@ describe('CheckoutView', () => {
   });
 
   it("keeps the shopper's selected address after an unrelated re-render (e.g. a background addresses refetch), instead of silently reverting to the newest address", async () => {
-    useCartStore.getState().addItem(327, 1, false);
+    useCartStore.getState().addItem(327, 1);
     useAuthStore.setState({ user: { id: 1, name: 'Jane', surname: 'Doe', email: 'jane@example.com' }, isLoading: false });
     const addressesV1 = [
       { id: 2, title: 'Office', firstline: '2 Office Pkwy', city: 'Garland', state: 'TX', zip: '75042', phone: '5559876543' },
@@ -218,5 +283,181 @@ describe('CheckoutView', () => {
     rerender(<CheckoutView />);
 
     expect(screen.getByLabelText('Address')).toHaveValue('1 Dock Rd');
+  });
+
+  it('shows a skeleton instead of a $0.00 summary while the cart lines load', () => {
+    useCartStore.getState().addItem(327, 1);
+    useVariantsByIds.mockReturnValue({ data: undefined, isLoading: true });
+    render(<CheckoutView />);
+    expect(screen.queryByText('$0.00')).not.toBeInTheDocument();
+    expect(screen.queryByText('Order Summary')).not.toBeInTheDocument();
+  });
+
+  it('sends the apartment/suite line with the rates request and the checkout session', async () => {
+    useCartStore.getState().addItem(327, 1);
+    useShippingOptions.mockReturnValue({ mutate, ...ratesReady() });
+    mutateAsync.mockResolvedValue({ paymentIntentId: 'pi_1', clientSecret: 's', total: 80.5 });
+    render(<CheckoutView />);
+
+    await userEvent.type(screen.getByLabelText('Apt, suite, unit, company (optional)'), 'Suite 4');
+    await submitAddress();
+    await userEvent.click(screen.getByRole('radio'));
+
+    expect(mutate.mock.calls[0][0].recipient.AddressLine).toEqual(['123 Main St', 'Suite 4']);
+    const sent = mutateAsync.mock.calls[0][0];
+    expect(sent.billing.secondline).toBe('Suite 4');
+    expect(sent.recipient.secondline).toBe('Suite 4');
+  });
+
+  it('hands the session of a previous visit to the API so its reserved stock is replaced', async () => {
+    useCartStore.getState().addItem(327, 1);
+    useLastOrderStore.getState().setSession({ paymentIntentId: 'pi_old', clientSecret: 'old_secret' });
+    useShippingOptions.mockReturnValue({ mutate, ...ratesReady() });
+    mutateAsync.mockResolvedValue({ paymentIntentId: 'pi_new', clientSecret: 'new_secret', total: 80.5 });
+    render(<CheckoutView />);
+
+    await submitAddress();
+    await userEvent.click(screen.getByRole('radio'));
+
+    expect(mutateAsync).toHaveBeenCalledTimes(1);
+    expect(mutateAsync.mock.calls[0][0].session).toEqual({ paymentIntentId: 'pi_old', clientSecret: 'old_secret' });
+    expect(useLastOrderStore.getState().session).toEqual({ paymentIntentId: 'pi_new', clientSecret: 'new_secret' });
+  });
+
+  it('starts a fresh session when the stored one turns out to be a paid order (409)', async () => {
+    useCartStore.getState().addItem(327, 1);
+    useLastOrderStore.getState().setSession({ paymentIntentId: 'pi_paid', clientSecret: 'paid_secret' });
+    useShippingOptions.mockReturnValue({ mutate, ...ratesReady() });
+    mutateAsync
+      .mockRejectedValueOnce({ response: { status: 409, data: { message: 'This order has already been paid.' } } })
+      .mockResolvedValueOnce({ paymentIntentId: 'pi_new', clientSecret: 'new_secret', total: 80.5 });
+    render(<CheckoutView />);
+
+    await submitAddress();
+    await userEvent.click(screen.getByRole('radio'));
+
+    expect(mutateAsync).toHaveBeenCalledTimes(2);
+    expect(mutateAsync.mock.calls[1][0].session).toBeUndefined();
+    expect(screen.queryByText('This order has already been paid.')).not.toBeInTheDocument();
+    expect(await screen.findByText('Total')).toBeInTheDocument();
+    expect(useLastOrderStore.getState().session).toEqual({ paymentIntentId: 'pi_new', clientSecret: 'new_secret' });
+  });
+
+  it('drops the rates and the payment step when the cart changes after rates were fetched', async () => {
+    useCartStore.getState().addItem(327, 1);
+    useShippingOptions.mockReturnValue({ mutate, ...ratesReady() });
+    mutateAsync.mockResolvedValue({ paymentIntentId: 'pi_1', clientSecret: 's', total: 80.5 });
+    render(<CheckoutView />);
+
+    await submitAddress();
+    await userEvent.click(screen.getByRole('radio'));
+    expect(await screen.findByText(/Payment is not configured yet/)).toBeInTheDocument();
+
+    // What the header cart drawer does.
+    act(() => useCartStore.getState().updateQuantity(327, 3));
+
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Payment is not configured yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Total')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Your cart changed. Please get shipping rates again.');
+  });
+
+  it('drops the rates when the discount code changes after rates were fetched', async () => {
+    useCartStore.getState().addItem(327, 1);
+    useShippingOptions.mockReturnValue({ mutate, ...ratesReady() });
+    render(<CheckoutView />);
+
+    await submitAddress();
+    expect(screen.getByRole('radio')).toBeInTheDocument();
+
+    act(() => useCartStore.getState().applyDiscountCode({ code: 'SAVE10' }));
+
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+  });
+
+  it('drops the rates and the payment step when the address is edited after rates were fetched', async () => {
+    useCartStore.getState().addItem(327, 1);
+    useShippingOptions.mockReturnValue({ mutate, ...ratesReady() });
+    mutateAsync.mockResolvedValue({ paymentIntentId: 'pi_1', clientSecret: 's', total: 80.5 });
+    render(<CheckoutView />);
+
+    await submitAddress();
+    await userEvent.click(screen.getByRole('radio'));
+    expect(await screen.findByText(/Payment is not configured yet/)).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText('ZIP'), '9');
+
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Payment is not configured yet/)).not.toBeInTheDocument();
+  });
+
+  it('locks the shipping choice while a checkout session is being created', async () => {
+    useCartStore.getState().addItem(327, 1);
+    useShippingOptions.mockReturnValue({
+      mutate,
+      ...ratesReady({ data: [upsOption, { carrierName: 'Estes', priceTotal: 30 }] }),
+    });
+    useCreateCheckoutSession.mockReturnValue({ mutateAsync, isPending: true });
+    render(<CheckoutView />);
+
+    await submitAddress();
+
+    screen.getAllByRole('radio').forEach((radio) => expect(radio).toBeDisabled());
+  });
+
+  it('offers free standard shipping when the order ships free and no carrier answered', async () => {
+    useCartStore.getState().addItem(327, 1);
+    useCartQuote.mockReturnValue({
+      data: {
+        lines: [{ variantId: 327, quantity: 1, unitPrice: 1200, lineTotal: 1200 }],
+        discountAmount: 0,
+        freeShipping: true,
+      },
+    });
+    useVariantsByIds.mockReturnValue({ data: [{ id: 327, title: 'Composite Strapping', price: 1200 }] });
+    useShippingOptions.mockReturnValue({
+      mutate, isPending: false, isSuccess: false, isError: true, data: [], error: new Error('timeout'),
+    });
+    mutateAsync.mockResolvedValue({ paymentIntentId: 'pi_1', clientSecret: 's', total: 1200 });
+    render(<CheckoutView />);
+
+    await submitAddress();
+    expect(screen.queryByText(/couldn't get shipping rates/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('radio', { name: 'Standard shipping — Free' }));
+
+    expect(mutateAsync.mock.calls[0][0].shipping).toEqual({ price: 0, carrier: 'Standard Shipping' });
+  });
+
+  it('points to the quote page when the carriers fail for an order that pays shipping', async () => {
+    useCartStore.getState().addItem(327, 1);
+    useShippingOptions.mockReturnValue({
+      mutate, isPending: false, isSuccess: false, isError: true, data: [], error: new Error('timeout'),
+    });
+    render(<CheckoutView />);
+
+    await submitAddress();
+
+    expect(screen.getByRole('alert')).toHaveTextContent("We couldn't get shipping rates for that address.");
+    expect(screen.getByRole('link', { name: 'Request a quote' })).toHaveAttribute('href', '/quote');
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+  });
+
+  it('fetches the rates again by itself when the API says the shipping quote expired', async () => {
+    useCartStore.getState().addItem(327, 1);
+    useShippingOptions.mockReturnValue({ mutate, ...ratesReady() });
+    mutateAsync.mockRejectedValue({
+      response: { status: 400, data: { message: 'Shipping quote expired or invalid. Please select a shipping option again.' } },
+    });
+    render(<CheckoutView />);
+
+    await submitAddress();
+    await userEvent.click(screen.getByRole('radio'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Your rates expired — we refreshed them. Please choose a shipping option again.'
+    );
+    expect(mutate).toHaveBeenCalledTimes(2);
+    expect(mutate.mock.calls[1][0]).toEqual(mutate.mock.calls[0][0]);
+    expect(screen.getByRole('radio')).not.toBeChecked();
   });
 });

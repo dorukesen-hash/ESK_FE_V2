@@ -72,6 +72,11 @@ describe('useVariant', () => {
         { label: '5-9 units', price: 66 },
         { label: 'Full pallet', price: 53 },
       ],
+      minQuantity: 1,
+      available: true,
+      backOrder: false,
+      stock: null,
+      palletQuantity: null,
       bullets: ['Strong'],
       specs: [
         {
@@ -99,5 +104,17 @@ describe('useVariant', () => {
   it('does not fetch when no variantId is given', () => {
     renderHook(() => useVariant(undefined), { wrapper });
     expect(api.get).not.toHaveBeenCalled();
+  });
+
+  it('shows the variant the server already fetched at once, then refreshes it', async () => {
+    api.get.mockResolvedValue({ data: { id: 327, title: 'Composite Strapping', one_four_units: '70.00' } });
+    const { result } = renderHook(
+      () => useVariant(327, { id: 327, title: 'Composite Strapping', one_four_units: '68.00' }),
+      { wrapper }
+    );
+
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.data.priceTiers[0].price).toBe(68);
+    await waitFor(() => expect(result.current.data.priceTiers[0].price).toBe(70));
   });
 });

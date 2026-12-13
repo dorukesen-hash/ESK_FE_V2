@@ -1,6 +1,17 @@
 import { OrderConfirmationView } from '@/components/checkout/OrderConfirmationView';
 
-export default async function OrderConfirmationPage({ params }) {
-  const { orderNumber } = await params;
-  return <OrderConfirmationView orderNumber={orderNumber} />;
+export const metadata = { title: 'Order Confirmation', robots: { index: false } };
+
+export default async function OrderConfirmationPage({ searchParams }) {
+  // Present only when the payment provider redirected the shopper back here.
+  const {
+    payment_intent: paymentIntentId,
+    payment_intent_client_secret: clientSecret,
+    redirect_status: redirectStatus,
+  } = await searchParams;
+  const returned =
+    typeof paymentIntentId === 'string' && typeof clientSecret === 'string'
+      ? { paymentIntentId, clientSecret }
+      : null;
+  return <OrderConfirmationView returned={returned} redirectStatus={redirectStatus ?? null} />;
 }

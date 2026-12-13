@@ -8,8 +8,9 @@
   --color-surface: #ffffff;
   --color-surface-elevated: #ffffff;
   --color-text-primary: #182434;
-  --color-text-muted: #808080;
+  --color-text-muted: #6b7280;
   --color-border: #bdc2c7;
+  --color-border-input: #8a9099;
   --color-primary: #1f5480;
   --color-primary-hover: #163f61;
   --color-primary-foreground: #ffffff;
@@ -18,12 +19,16 @@
   --color-button-secondary-bg: #ececec;
   --color-accent: #d97706;
   --color-accent-hover: #b45309;
+  /* text-accent only (bg-accent keeps --color-accent): amber text needs the
+     darker shade for 4.5:1 on white. On dark surfaces use text-on-ink-accent. */
+  --text-color-accent: #b45309;
   --color-accent-foreground: #182434;
   --color-ink: #182434;
   --color-ink-elevated: #1e2c3f;
   --color-on-ink: #ffffff;
   --color-on-ink-muted: #9ba3ac;
   --color-on-ink-border: #33475e;
+  --color-on-ink-accent: #d97706;
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
 
@@ -51,6 +56,8 @@
   --color-text-primary: #ffffff;
   --color-text-muted: #9ba3ac;
   --color-border: #33475e;
+  --color-border-input: #33475e;
+  --text-color-accent: #e8a33d;
   --color-primary: #5ca0e2;
   --color-primary-hover: #7db4e9;
   --color-primary-foreground: #182434;
@@ -73,6 +80,15 @@ body {
      intrinsically-wide table content. The table's own scroll still works;
      this just stops that from ever panning the whole page. */
   overflow-x: hidden;
+}
+
+@layer utilities {
+  /* Form controls need 3:1 against the page; cards and dividers keep the lighter border. */
+  input.border-border,
+  select.border-border,
+  textarea.border-border {
+    border-color: var(--color-border-input);
+  }
 }
 
 @layer base {

@@ -16,26 +16,36 @@ describe('TrackOrderView', () => {
 
   it('requires an email before submitting', async () => {
     render(<TrackOrderView />);
-    await userEvent.click(screen.getByRole('button', { name: 'Find my order(s)' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Find my order' }));
     expect(await screen.findByText('Email is required')).toBeInTheDocument();
     expect(mutateAsync).not.toHaveBeenCalled();
   });
 
-  it('submits email alone', async () => {
+  it('refuses an email without an order number', async () => {
+    render(<TrackOrderView />);
+    await userEvent.type(screen.getByLabelText('Email'), 'jane@example.com');
+    await userEvent.click(screen.getByRole('button', { name: 'Find my order' }));
+    expect(await screen.findByText('Order number is required')).toBeInTheDocument();
+    expect(mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it('submits email and order number together', async () => {
     mutateAsync.mockResolvedValue([]);
     render(<TrackOrderView />);
     await userEvent.type(screen.getByLabelText('Email'), 'jane@example.com');
-    await userEvent.click(screen.getByRole('button', { name: 'Find my order(s)' }));
-    expect(mutateAsync).toHaveBeenCalledWith({ email: 'jane@example.com', orderNumber: '' });
+    await userEvent.type(screen.getByLabelText('Order number'), '100001');
+    await userEvent.click(screen.getByRole('button', { name: 'Find my order' }));
+    expect(mutateAsync).toHaveBeenCalledWith({ email: 'jane@example.com', orderNumber: '100001' });
   });
 
   it('shows a not-found message for zero results', async () => {
     mutateAsync.mockResolvedValue([]);
     render(<TrackOrderView />);
     await userEvent.type(screen.getByLabelText('Email'), 'jane@example.com');
-    await userEvent.click(screen.getByRole('button', { name: 'Find my order(s)' }));
+    await userEvent.type(screen.getByLabelText('Order number'), '100001');
+    await userEvent.click(screen.getByRole('button', { name: 'Find my order' }));
     expect(
-      await screen.findByText("We couldn't find any orders for that email.")
+      await screen.findByText("We couldn't find an order with that email and order number.")
     ).toBeInTheDocument();
   });
 
@@ -45,7 +55,8 @@ describe('TrackOrderView', () => {
     ]);
     render(<TrackOrderView />);
     await userEvent.type(screen.getByLabelText('Email'), 'jane@example.com');
-    await userEvent.click(screen.getByRole('button', { name: 'Find my order(s)' }));
+    await userEvent.type(screen.getByLabelText('Order number'), '100001');
+    await userEvent.click(screen.getByRole('button', { name: 'Find my order' }));
     expect(await screen.findByRole('heading', { name: 'Order #ESK-1001' })).toBeInTheDocument();
     // A guest looking up an order has no account - the detail view must not
     // borrow the authenticated account page's "My Account" kicker.
@@ -59,7 +70,8 @@ describe('TrackOrderView', () => {
     ]);
     render(<TrackOrderView />);
     await userEvent.type(screen.getByLabelText('Email'), 'jane@example.com');
-    await userEvent.click(screen.getByRole('button', { name: 'Find my order(s)' }));
+    await userEvent.type(screen.getByLabelText('Order number'), '100001');
+    await userEvent.click(screen.getByRole('button', { name: 'Find my order' }));
 
     expect(await screen.findByText('#ESK-1001')).toBeInTheDocument();
     expect(screen.getByText('#ESK-1002')).toBeInTheDocument();
@@ -75,7 +87,8 @@ describe('TrackOrderView', () => {
     });
     render(<TrackOrderView />);
     await userEvent.type(screen.getByLabelText('Email'), 'jane@example.com');
-    await userEvent.click(screen.getByRole('button', { name: 'Find my order(s)' }));
+    await userEvent.type(screen.getByLabelText('Order number'), '100001');
+    await userEvent.click(screen.getByRole('button', { name: 'Find my order' }));
 
     expect(
       await screen.findByText('Too many lookup attempts. Please try again later.')
@@ -86,7 +99,8 @@ describe('TrackOrderView', () => {
     mutateAsync.mockRejectedValue(new Error('network down'));
     render(<TrackOrderView />);
     await userEvent.type(screen.getByLabelText('Email'), 'jane@example.com');
-    await userEvent.click(screen.getByRole('button', { name: 'Find my order(s)' }));
+    await userEvent.type(screen.getByLabelText('Order number'), '100001');
+    await userEvent.click(screen.getByRole('button', { name: 'Find my order' }));
 
     expect(
       await screen.findByText("We couldn't look that up right now. Please try again.")

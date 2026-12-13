@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -12,6 +12,7 @@ import { useValidateDiscountCode } from '@/hooks/useValidateDiscountCode';
 import { useCartQuote } from '@/hooks/useCartQuote';
 import { priceCart } from '@/lib/cartPricing';
 import { QuantityInput } from '@/components/catalog/QuantityInput';
+import { CartLineNotice } from '@/components/catalog/CartLineNotice';
 
 function FreeShippingBar({ subtotal, threshold }) {
   const remaining = Math.max(threshold - subtotal, 0);
@@ -54,8 +55,10 @@ function CouponForm({ items }) {
   const discountCode = useCartStore((state) => state.discountCode);
   const applyDiscountCode = useCartStore((state) => state.applyDiscountCode);
   const clearDiscountCode = useCartStore((state) => state.clearDiscountCode);
+  const discountNotice = useCartStore((state) => state.discountNotice);
   const [code, setCode] = useState('');
-  const [error, setError] = useState(null);
+  const [submitError, setError] = useState(null);
+  const error = submitError ?? discountNotice;
   const validateDiscountCode = useValidateDiscountCode();
 
   async function handleSubmit(event) {
@@ -137,6 +140,7 @@ export function CartDrawer() {
   const removeItem = useCartStore((state) => state.removeItem);
   const updateQuantity = useCartStore((state) => state.updateQuantity);
   const discountCode = useCartStore((state) => state.discountCode);
+  const rejectDiscountCode = useCartStore((state) => state.rejectDiscountCode);
 
   const { data: lines } = useVariantsByIds(items.map((item) => item.variantId));
   const linesByVariantId = new Map((lines ?? []).map((line) => [line.id, line]));
@@ -145,8 +149,16 @@ export function CartDrawer() {
   // the drawer shows what will actually be charged.
   const { data: quote } = useCartQuote(items, discountCode?.code);
   const pricing = priceCart(items, lines, quote);
+  const pricedByKey = new Map(pricing.lines.map((line) => [line.id, line]));
   const subtotal = pricing.itemsSubtotal;
   const discountAmount = pricing.discountAmount;
+
+  // Here rather than in the coupon form: the drawer is on every page, open or
+  // not, and checkout must not go on sending a code the API refuses.
+  const rejected = quote?.rejectedDiscountCode;
+  useEffect(() => {
+    if (rejected && rejected.code === discountCode?.code) rejectDiscountCode(rejected.message);
+  }, [rejected, discountCode?.code, rejectDiscountCode]);
 
   return (
     <Dialog.Root open={isOpen} onOpenChange={(open) => !open && closeCartDrawer()}>
@@ -164,8 +176,11 @@ export function CartDrawer() {
               <X aria-hidden="true" className="h-5 w-5" />
             </Dialog.Close>
           </div>
+          <Dialog.Description className="sr-only">
+            The items in your cart, with a discount code field and the subtotal.
+          </Dialog.Description>
 
-          {items.length > 0 && <FreeShippingBar subtotal={subtotal} threshold={pricing.freeShippingThreshold} />}
+          {items.length > 0 && <FreeShippingBar subtotal={pricing.subtotal} threshold={pricing.freeShippingThreshold} />}
 
           <div className="mt-6 flex-1 overflow-y-auto">
             {items.length === 0 ? (
@@ -176,7 +191,7 @@ export function CartDrawer() {
                   const line = linesByVariantId.get(item.variantId);
                   return (
                     <li
-                      key={`${item.variantId}-${item.isPallet}`}
+                      key={item.variantId}
                       className="flex items-start gap-3 py-4 first:pt-0"
                     >
                       <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-button-secondary-bg">
@@ -191,7 +206,7 @@ export function CartDrawer() {
                           </p>
                           <button
                             type="button"
-                            onClick={() => removeItem(item.variantId, item.isPallet)}
+                            onClick={() => removeItem(item.variantId)}
                             aria-label={`Remove ${line?.title ?? 'item'} from cart`}
                             className="-mr-2.5 -mt-2.5 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center text-text-muted transition-colors hover:text-red-600"
                           >
@@ -201,19 +216,26 @@ export function CartDrawer() {
                         {line?.sku && (
                           <p className="text-xs text-text-muted">SKU: {line.sku}</p>
                         )}
-                        {item.isPallet && (
-                          <p className="text-xs text-text-muted">Pallet</p>
+                        {line?.palletQuantity != null && item.quantity >= line.palletQuantity && (
+                          <p className="text-xs text-text-muted">Full-pallet price</p>
                         )}
                         <label className="mt-2 flex items-center gap-2 text-xs text-text-muted">
                           Qty
                           <QuantityInput
                             value={item.quantity}
+                            min={line?.minQuantity ?? 1}
                             onChange={(quantity) =>
-                              updateQuantity(item.variantId, quantity, item.isPallet)
+                              updateQuantity(item.variantId, quantity)
                             }
                             className="h-8 w-14 rounded-md border border-border px-2 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary"
                           />
                         </label>
+                        <CartLineNotice
+                          line={pricedByKey.get(item.variantId)}
+                          onSetQuantity={(quantity) =>
+                            updateQuantity(item.variantId, quantity)
+                          }
+                        />
                       </div>
                     </li>
                   );
@@ -226,6 +248,7 @@ export function CartDrawer() {
             <div className="border-t border-border pt-4">
               <CouponForm items={items} />
 
+              <div aria-live="polite">
               <div className="mt-4 flex justify-between text-sm">
                 <span className="text-text-muted">Subtotal</span>
                 <span className="font-semibold text-text-primary">${subtotal.toFixed(2)}</span>
@@ -241,6 +264,7 @@ export function CartDrawer() {
                   ? 'This order ships free.'
                   : 'Shipping is calculated at checkout.'}
               </p>
+              </div>
             </div>
           )}
 

@@ -9,19 +9,30 @@ import { useAddresses } from '@/hooks/useAddresses';
 import { useLastOrderStore } from '@/stores/lastOrderStore';
 import { useVariantsByIds } from '@/hooks/useVariantsByIds';
 import { useCartQuote } from '@/hooks/useCartQuote';
-import { priceCart } from '@/lib/cartPricing';
+import { priceCart, cartSignature } from '@/lib/cartPricing';
 import { useShippingOptions } from '@/hooks/useShippingOptions';
-import { useCreatePaymentIntent } from '@/hooks/useCreatePaymentIntent';
-import { useCreateOrder } from '@/hooks/useCreateOrder';
+import { useCreateCheckoutSession, fetchCheckoutStatus } from '@/hooks/useCheckoutSession';
 import { ShoppingBag } from 'lucide-react';
 import { AddressForm } from './AddressForm';
 import { PaymentSection } from './PaymentSection';
 import { CheckoutStep } from './CheckoutStep';
 
-function OrderSummary({ pricing, shippingPrice }) {
+// What the API stores as the carrier of an order that ships free without a
+// carrier quote - offered when no carrier answered for such an order.
+const FREE_STANDARD_SHIPPING = {
+  carrierName: 'Standard Shipping',
+  priceTotal: 0,
+  label: 'Standard shipping — Free',
+};
+
+function OrderSummary({ pricing, shippingPrice, charged, isLoading }) {
   const lines = pricing.lines;
-  const shipping = pricing.freeShipping ? 0 : (shippingPrice ?? 0);
-  const total = pricing.subtotal + shipping;
+  // Once the checkout session exists, show exactly what the API will charge.
+  const total = charged ?? pricing.subtotal;
+
+  if (isLoading) {
+    return <div className="h-48 animate-pulse rounded-lg bg-button-secondary-bg" />;
+  }
 
   return (
     <div className="overflow-hidden rounded-lg border border-border">
@@ -33,7 +44,7 @@ function OrderSummary({ pricing, shippingPrice }) {
       <ul className="mt-4 space-y-2">
         {lines.map((line) => (
           <li
-            key={`${line.id}-${line.isPallet}`}
+            key={line.id}
             className="flex justify-between gap-4 text-sm"
           >
             <span className="text-text-muted">
@@ -48,7 +59,7 @@ function OrderSummary({ pricing, shippingPrice }) {
           </li>
         ))}
       </ul>
-      <div className="mt-4 space-y-1 border-t border-border pt-4 text-sm">
+      <div aria-live="polite" className="mt-4 space-y-1 border-t border-border pt-4 text-sm">
         <div className="flex justify-between">
           <span className="text-text-muted">Subtotal</span>
           <span className="text-text-primary">${pricing.itemsSubtotal.toFixed(2)}</span>
@@ -70,13 +81,17 @@ function OrderSummary({ pricing, shippingPrice }) {
           </span>
         </div>
         <div className="flex justify-between pt-2 text-base font-bold">
-          <span className="text-text-primary">Total</span>
+          <span className="text-text-primary">
+            {charged != null ? 'Total' : 'Estimated total (before shipping)'}
+          </span>
           <span className="text-text-primary">${total.toFixed(2)}</span>
         </div>
       </div>
-      <p className="mt-3 text-xs text-text-muted">
-        The total shown is the amount charged at payment.
-      </p>
+      {charged != null && (
+        <p className="mt-3 text-xs text-text-muted">
+          The total shown is the amount charged at payment.
+        </p>
+      )}
       </div>
     </div>
   );
@@ -86,22 +101,33 @@ export function CheckoutView() {
   const router = useRouter();
   const cartItems = useCartStore((state) => state.items);
   const clearCart = useCartStore((state) => state.clear);
-  const setLastOrder = useLastOrderStore((state) => state.setLastOrder);
+  const setLastSession = useLastOrderStore((state) => state.setSession);
+  const clearLastSession = useLastOrderStore((state) => state.clear);
   const user = useAuthStore((state) => state.user);
   const discountCode = useCartStore((state) => state.discountCode);
 
-  const { data: lines } = useVariantsByIds(cartItems.map((item) => item.variantId));
+  const { data: lines, isLoading: isLoadingLines } = useVariantsByIds(
+    cartItems.map((item) => item.variantId)
+  );
   // Server-computed prices (quantity tiers, account prices, discount code,
   // free-shipping threshold) - the same math the payment is created with.
   const { data: quote } = useCartQuote(cartItems, discountCode?.code);
   const { data: addresses } = useAddresses({ enabled: Boolean(user) });
   const shippingMutation = useShippingOptions();
-  const paymentIntentMutation = useCreatePaymentIntent();
-  const orderMutation = useCreateOrder();
+  const sessionMutation = useCreateCheckoutSession();
 
+  // The address the rates on screen were fetched for; null as soon as the
+  // form, the cart or the discount code no longer match them.
   const [address, setAddress] = useState(null);
+  const [ratesSignature, setRatesSignature] = useState(null);
   const [selectedOption, setSelectedOption] = useState(null);
-  const [clientSecret, setClientSecret] = useState(null);
+  // The API's answer to POST /checkout/sessions for the current choices:
+  // { paymentIntentId, clientSecret, ...totals }. Kept after it goes stale
+  // (address or rate changed) so the next request can replace it.
+  // `option` and `address` are what it was created for: it is only current
+  // (payable) while both are still the ones on screen.
+  const [session, setSession] = useState(null);
+  const [isFinishing, setIsFinishing] = useState(false);
   const [orderError, setOrderError] = useState(null);
   // null until the shopper explicitly picks one - selectedAddress below
   // falls back to the newest saved address in that case, same default as
@@ -133,6 +159,7 @@ export function CheckoutView() {
       email: user.email ?? '',
       phone: selectedAddress?.phone ?? '',
       addressLine: selectedAddress?.firstline ?? '',
+      addressLine2: selectedAddress?.secondline ?? '',
       city: selectedAddress?.city ?? '',
       state: selectedAddress?.state ?? '',
       postalCode: selectedAddress?.zip ?? '',
@@ -157,7 +184,47 @@ export function CheckoutView() {
   }
 
   const pricing = priceCart(cartItems, lines, quote);
-  const cartLines = pricing.lines;
+
+  // The API refuses to start a payment for such a cart; send the shopper
+  // back to fix it rather than let them fill in the whole form first.
+  if (pricing.isBlocked) {
+    return (
+      <main className="mx-auto max-w-3xl px-6 py-24 text-center">
+        <h1 className="text-2xl font-extrabold tracking-tight text-text-primary">
+          Some items in your cart need attention
+        </h1>
+        <p className="mt-2 text-text-muted">
+          An item is unavailable, below its minimum order quantity, or over what is left in stock.
+        </p>
+        <Link
+          href="/cart"
+          className="mt-4 inline-block text-sm font-semibold text-primary hover:text-primary-hover"
+        >
+          Review your cart
+        </Link>
+      </main>
+    );
+  }
+
+  // The header cart drawer works on this page too: once the cart or the
+  // discount code differs from what the rates were fetched for, they (and
+  // any payment started with them) belong to another order.
+  const signature = cartSignature(cartItems, discountCode);
+  if (address && ratesSignature !== signature) {
+    resetRates();
+    setOrderError('Your cart changed. Please get shipping rates again.');
+  }
+
+  // Carriers failing or quoting nothing must not block an order that ships free anyway.
+  const ratesSettled =
+    shippingMutation.isError || (shippingMutation.isSuccess && !shippingMutation.stillChecking);
+  const options =
+    pricing.freeShipping && ratesSettled && shippingMutation.data.length === 0
+      ? [FREE_STANDARD_SHIPPING]
+      : shippingMutation.data;
+
+  const isSessionCurrent =
+    selectedOption != null && session?.option === selectedOption && session.address === address;
   // Carriers disagree on types (UPS sends prices as strings) - always a number here.
   const selectedShippingPrice =
     selectedOption?.priceTotal != null ? Number(selectedOption.priceTotal) : null;
@@ -169,6 +236,7 @@ export function CheckoutView() {
       email: address.email,
       phone: address.phone,
       firstline: address.addressLine,
+      secondline: address.addressLine2 || undefined,
       city: address.city,
       state: address.state.toUpperCase(),
       zip: address.postalCode,
@@ -180,6 +248,7 @@ export function CheckoutView() {
       name: `${address.firstName} ${address.lastName}`,
       address: address.addressLine,
       firstline: address.addressLine,
+      secondline: address.addressLine2 || undefined,
       email: address.email,
       phone: address.phone,
       city: address.city,
@@ -188,13 +257,17 @@ export function CheckoutView() {
     };
   }
 
-  async function handleAddressSubmit(values) {
-    setAddress(values);
+  // The rates on screen (and anything chosen from them) are no longer for
+  // what the shopper has entered: they must be fetched again.
+  function resetRates() {
+    setAddress(null);
     setSelectedOption(null);
-    setClientSecret(null);
+  }
+
+  function fetchRates(values) {
     shippingMutation.mutate({
       recipient: {
-        AddressLine: [values.addressLine],
+        AddressLine: [values.addressLine, values.addressLine2].filter(Boolean),
         City: values.city,
         StateProvinceCode: values.state.toUpperCase(),
         PostalCode: values.postalCode,
@@ -203,89 +276,89 @@ export function CheckoutView() {
     });
   }
 
+  async function handleAddressSubmit(values) {
+    setAddress(values);
+    setRatesSignature(signature);
+    setSelectedOption(null);
+    setOrderError(null);
+    fetchRates(values);
+  }
+
+  // The payment, or the carrier quote behind it, expired before it was paid
+  // (the API drops both after a while): start again from fresh rates.
+  function refreshExpiredRates() {
+    setSelectedOption(null);
+    setSession(null);
+    fetchRates(address);
+    setOrderError(
+      'Your rates expired — we refreshed them. Please choose a shipping option again.'
+    );
+  }
+
   async function handleSelectShipping(option) {
     setSelectedOption(option);
-    setClientSecret(null);
     setOrderError(null);
-    try {
-      const result = await paymentIntentMutation.mutateAsync({
+    // After a refresh or a return visit the previous visit's order may still
+    // hold its stock: hand it to the API so it is replaced, not added to.
+    const stored = session ? null : useLastOrderStore.getState().session;
+    const start = (previous) =>
+      sessionMutation.mutateAsync({
         items: cartItems,
         shipping: { price: option.priceTotal, carrier: option.carrierName },
         discountCode: discountCode?.code,
-        // Sent so the API can still create the order if this tab closes
-        // between the card being charged and the order request below.
-        ...(address ? { billing: billingPayload(), recipient: recipientPayload() } : {}),
+        billing: billingPayload(),
+        recipient: recipientPayload(),
+        session: previous
+          ? { paymentIntentId: previous.paymentIntentId, clientSecret: previous.clientSecret }
+          : undefined,
       });
-      setClientSecret(result.clientSecret);
-    } catch (error) {
-      // e.g. the shipping quote expired while the page sat open.
-      setSelectedOption(null);
-      setOrderError(
-        error?.response?.data?.message ?? "We couldn't start the payment. Please try again."
-      );
-    }
-  }
-
-  async function handlePaymentConfirmed(paymentIntent) {
-    setOrderError(null);
-    // POST /orders expects a shape distinct from the shipping-options call
-    // above: items key off `id` (not `variantId`) and carry a
-    // server-comparable line-total `price`; recipient/billing use
-    // firstline/city/state/zip, not the UPS-style AddressLine/City/
-    // StateProvinceCode/PostalCode the rate-quote endpoint needs. Verified
-    // against ESK_API's controller/orderController.js directly - the two
-    // endpoints are genuinely inconsistent, not a guess.
-    const body = {
-      billing: billingPayload(),
-      items: cartLines.map((line) => ({
-        id: line.id,
-        quantity: line.quantity,
-        price: line.lineTotal,
-      })),
-      recipient: recipientPayload(),
-      shipping: {
-        carrier: selectedOption.carrierName,
-        price: selectedOption.priceTotal,
-      },
-      discountCode: discountCode?.code,
-      paymentIntent: { id: paymentIntent.id, amount: paymentIntent.amount },
-    };
-
-    let order;
     try {
-      order = await orderMutation.mutateAsync(body);
-    } catch {
-      // The card has already been charged at this point. The request is safe
-      // to repeat (the API returns the same order for the same payment), so
-      // try once more before telling the shopper anything.
+      let result;
       try {
-        await new Promise((resolve) => setTimeout(resolve, 2000));
-        order = await orderMutation.mutateAsync(body);
+        result = await start(session ?? stored);
       } catch (error) {
-        setOrderError(
-          error?.response?.status === 400
-            ? (error.response.data?.message ?? "We couldn't finalize your order.")
-            : "Your payment went through and we're finalizing your order - you'll receive a confirmation email shortly. Please don't pay again."
-        );
+        // 409: the stored session is an order already paid for, not a reservation.
+        if (!stored || error?.response?.status !== 409) throw error;
+        clearLastSession();
+        result = await start(null);
+      }
+      setSession({ ...result, option, address });
+      // Saved before paying: the confirmation page needs it even if the
+      // payment sends the shopper off-site and back.
+      setLastSession({ paymentIntentId: result.paymentIntentId, clientSecret: result.clientSecret });
+    } catch (error) {
+      const message = error?.response?.data?.message;
+      if (error?.response?.status === 400 && message?.startsWith('Shipping quote expired')) {
+        refreshExpiredRates();
         return;
       }
+      // e.g. an item sold out meanwhile.
+      setSelectedOption((current) => (current === option ? null : current));
+      setOrderError(message ?? "We couldn't start the payment. Please try again.");
     }
-
-    // The API returns only { id, orderNumber }; attach the client's own
-    // snapshot of what was purchased for the confirmation page.
-    setLastOrder({
-      ...order,
-      lines: cartLines,
-      discountAmount: pricing.discountAmount,
-      discountCode: pricing.discountCode,
-      shippingOption: {
-        ...selectedOption,
-        priceTotal: pricing.freeShipping ? 0 : (selectedShippingPrice ?? 0),
-      },
-    });
-    clearCart();
-    router.push(`/order-confirmation/${order.orderNumber}`);
   }
+
+  // The card is charged and the API finishes the order by itself (Stripe
+  // tells it directly), so nothing here can lose the order. Asking for the
+  // status just gets the order number for the address bar.
+  async function handlePaymentConfirmed() {
+    setIsFinishing(true);
+    let orderNumber = 'processing';
+    try {
+      const status = await fetchCheckoutStatus(session);
+      if (status.orderNumber) orderNumber = status.orderNumber;
+    } catch {
+      // The confirmation page keeps asking.
+    }
+    clearCart();
+    router.push(`/order-confirmation/${orderNumber}`);
+  }
+
+  const quoteLink = (
+    <Link href="/quote" className="font-semibold underline">
+      Request a quote
+    </Link>
+  );
 
   return (
     <main className="mx-auto max-w-5xl px-6 py-16">
@@ -301,6 +374,7 @@ export function CheckoutView() {
           <CheckoutStep number="1" title="Shipping Address">
             <AddressForm
               onSubmit={handleAddressSubmit}
+              onChange={resetRates}
               isSubmitting={shippingMutation.isPending}
               defaultValues={defaultValues}
               addresses={addresses ?? []}
@@ -309,15 +383,37 @@ export function CheckoutView() {
             />
           </CheckoutStep>
 
-          {shippingMutation.isSuccess && (
+          {address && shippingMutation.isPending && (
+            <div
+              role="status"
+              className="flex items-start gap-3 rounded-md border border-border bg-accent-tint p-4"
+            >
+              <span
+                aria-hidden="true"
+                className="mt-0.5 h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-accent border-t-transparent"
+              />
+              <div className="text-sm">
+                <p className="font-semibold text-text-primary">
+                  Finding the best shipping rates for your order…
+                </p>
+                <p className="mt-1 text-text-muted">
+                  We&apos;re checking live prices from UPS and our freight carriers. Each rate
+                  appears as soon as it arrives; the full list can take up to 30 seconds.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {address && (shippingMutation.isSuccess || options.length > 0) && (
             <CheckoutStep number="2" title="Shipping Options">
               <div className="space-y-2">
-                {shippingMutation.data.length === 0 ? (
+                {options.length === 0 && !shippingMutation.stillChecking ? (
                   <p className="text-sm text-text-muted">
-                    No shipping options are available for this address right now.
+                    No shipping options are available for this address right now.{' '}
+                    {quoteLink} and we&apos;ll arrange shipping for you.
                   </p>
                 ) : (
-                  shippingMutation.data.map((option, index) => (
+                  options.map((option, index) => (
                     <label
                       key={`${option.carrierName}-${index}`}
                       className="flex items-center justify-between rounded-md border border-border p-3 text-sm transition-colors has-[:checked]:border-primary"
@@ -328,46 +424,71 @@ export function CheckoutView() {
                           name="shipping-option"
                           checked={selectedOption === option}
                           onChange={() => handleSelectShipping(option)}
+                          // One payment at a time: a second click would start a second order.
+                          disabled={sessionMutation.isPending}
                           className="h-4 w-4 accent-accent"
                         />
-                        {option.carrierName}
+                        {option.label ?? option.carrierName}
                       </span>
-                      <span className="font-semibold text-text-primary">
-                        {pricing.freeShipping
-                          ? 'Free'
-                          : option.priceTotal != null
-                            ? `$${Number(option.priceTotal).toFixed(2)}`
-                            : '—'}
-                      </span>
+                      {!option.label && (
+                        <span className="font-semibold text-text-primary">
+                          {pricing.freeShipping
+                            ? 'Free'
+                            : option.priceTotal != null
+                              ? `$${Number(option.priceTotal).toFixed(2)}`
+                              : '—'}
+                        </span>
+                      )}
                     </label>
                   ))
+                )}
+                {shippingMutation.stillChecking && (
+                  <p role="status" className="flex items-center gap-2 pt-1 text-sm text-text-muted">
+                    <span
+                      aria-hidden="true"
+                      className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-accent border-t-transparent"
+                    />
+                    Still checking {shippingMutation.stillChecking} — more options may appear.
+                  </p>
                 )}
               </div>
             </CheckoutStep>
           )}
 
-          {shippingMutation.isError && (
-            <p className="text-sm text-red-600">
-              We couldn&apos;t get shipping rates for that address. Please check it and try again.
+          {address && shippingMutation.isError && options.length === 0 && (
+            <p role="alert" className="text-sm text-red-600">
+              {shippingMutation.error?.response?.status === 400 &&
+              typeof shippingMutation.error.response.data?.error === 'string'
+                ? shippingMutation.error.response.data.error
+                : "We couldn't get shipping rates for that address. Please check it and try again."}{' '}
+              Still stuck? {quoteLink} and we&apos;ll arrange shipping for you.
             </p>
           )}
 
           {selectedOption && (
             <CheckoutStep number="3" title="Payment">
               <PaymentSection
-                clientSecret={clientSecret}
+                clientSecret={isSessionCurrent ? session.clientSecret : null}
                 onConfirmed={handlePaymentConfirmed}
-                isPlacingOrder={orderMutation.isPending}
+                onExpired={refreshExpiredRates}
+                isPlacingOrder={isFinishing}
               />
-              {orderError && (
-                <p className="mt-3 text-sm text-red-600">{orderError}</p>
-              )}
             </CheckoutStep>
+          )}
+
+          {/* Outside the payment step: a refused payment start hides that step. */}
+          {orderError && (
+            <p role="alert" className="text-sm text-red-600">{orderError}</p>
           )}
         </div>
 
         <div>
-          <OrderSummary pricing={pricing} shippingPrice={selectedShippingPrice} />
+          <OrderSummary
+            pricing={pricing}
+            shippingPrice={selectedShippingPrice}
+            charged={isSessionCurrent ? session.total : null}
+            isLoading={isLoadingLines}
+          />
         </div>
       </div>
     </main>

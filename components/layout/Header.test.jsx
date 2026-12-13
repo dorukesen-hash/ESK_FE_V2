@@ -71,8 +71,8 @@ describe('Header', () => {
   });
 
   it('shows the total item count on the cart button', () => {
-    useCartStore.getState().addItem('variant-1', 2, false);
-    useCartStore.getState().addItem('variant-2', 1, false);
+    useCartStore.getState().addItem('variant-1', 2);
+    useCartStore.getState().addItem('variant-2', 1);
     render(<Header />);
     expect(
       screen.getByRole('button', { name: 'Cart, 3 items' })

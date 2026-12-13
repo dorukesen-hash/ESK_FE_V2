@@ -89,6 +89,7 @@ export function ResetPasswordView({ token }) {
           <input
             id="password"
             type="password"
+            autoComplete="new-password"
             {...register('password')}
             className={fieldClass}
           />
@@ -104,6 +105,7 @@ export function ResetPasswordView({ token }) {
           <input
             id="confirmPassword"
             type="password"
+            autoComplete="new-password"
             {...register('confirmPassword')}
             className={fieldClass}
           />
@@ -112,7 +114,7 @@ export function ResetPasswordView({ token }) {
           )}
         </div>
 
-        {serverError && <p className="text-sm text-red-600">{serverError}</p>}
+        {serverError && <p role="alert" className="text-sm text-red-600">{serverError}</p>}
 
         <button
           type="submit"
