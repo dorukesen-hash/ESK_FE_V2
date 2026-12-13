@@ -42,7 +42,7 @@ export function AuthShell({ image, alt, kicker, heading, subtitle, children }) {
           </Link>
 
           <div className="max-w-md">
-            <p className="text-xs font-bold uppercase tracking-[0.3em] text-accent">
+            <p className="text-xs font-bold uppercase tracking-[0.3em] text-on-ink-accent">
               {kicker}
             </p>
             <h1 className="mt-4 text-4xl font-extrabold leading-[1.1] tracking-tight text-white xl:text-5xl">

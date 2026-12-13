@@ -201,4 +201,44 @@ describe('Navbar', () => {
       expect(screen.getByText('EDGE PROTECTION')).toBeInTheDocument();
     });
   });
+
+  describe('without a pointer (keyboard, touch)', () => {
+    const tree = [{ id: 12, name: 'EDGE PROTECTION', children: [] }];
+
+    it('opens the mega menu from its button and moves focus into the panel', () => {
+      useCatalogTree.mockReturnValue({ data: tree, isLoading: false, isError: false });
+      render(<Navbar />);
+      const button = screen.getByRole('button', { name: 'Browse categories' });
+      expect(button).toHaveAttribute('aria-expanded', 'false');
+
+      // detail 0: a click made with Enter/Space.
+      fireEvent.click(button, { detail: 0 });
+
+      expect(button).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByRole('link', { name: 'EDGE PROTECTION' })).toHaveFocus();
+    });
+
+    it('closes on Escape and returns focus to the button', () => {
+      useCatalogTree.mockReturnValue({ data: tree, isLoading: false, isError: false });
+      render(<Navbar />);
+      const button = screen.getByRole('button', { name: 'Browse categories' });
+      fireEvent.click(button, { detail: 0 });
+
+      fireEvent.keyDown(screen.getByRole('link', { name: 'EDGE PROTECTION' }), { key: 'Escape' });
+
+      expect(screen.queryByText('EDGE PROTECTION')).not.toBeInTheDocument();
+      expect(button).toHaveFocus();
+    });
+
+    it('stays open on a tap: touch fires the hover events before the click', () => {
+      useCatalogTree.mockReturnValue({ data: tree, isLoading: false, isError: false });
+      render(<Navbar />);
+      const button = screen.getByRole('button', { name: 'Browse categories' });
+
+      fireEvent.mouseEnter(button);
+      fireEvent.click(button, { detail: 1 });
+
+      expect(screen.getByText('EDGE PROTECTION')).toBeInTheDocument();
+    });
+  });
 });

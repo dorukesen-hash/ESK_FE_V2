@@ -9,7 +9,7 @@ export function InfoBanner({ kicker, title, subtitle }) {
       </span>
 
       <div className="relative mx-auto max-w-4xl px-6 py-14 sm:py-20">
-        <p className="text-xs font-bold uppercase tracking-[0.3em] text-accent">{kicker}</p>
+        <p className="text-xs font-bold uppercase tracking-[0.3em] text-on-ink-accent">{kicker}</p>
         <h1 className="mt-4 max-w-2xl text-3xl font-extrabold leading-[1.1] tracking-tight text-white sm:text-4xl md:text-5xl">
           {title}
         </h1>

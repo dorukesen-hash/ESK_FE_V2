@@ -12,7 +12,7 @@ import { formatDate, formatOrderNumber } from '@/components/account/orderHelpers
 
 const schema = yup.object({
   email: yup.string().email('Enter a valid email').required('Email is required'),
-  orderNumber: yup.string().optional(),
+  orderNumber: yup.string().trim().required('Order number is required'),
 });
 
 const fieldClass =
@@ -48,7 +48,6 @@ export function TrackOrderView() {
   const lookupMutation = useOrderLookup();
   const [results, setResults] = useState(null);
   const [selectedOrder, setSelectedOrder] = useState(null);
-  const [searchedOrderNumber, setSearchedOrderNumber] = useState('');
   const [lookupError, setLookupError] = useState(null);
   const {
     register,
@@ -59,11 +58,10 @@ export function TrackOrderView() {
   async function onSubmit(values) {
     setSelectedOrder(null);
     setLookupError(null);
-    setSearchedOrderNumber(values.orderNumber ?? '');
     try {
       const orders = await lookupMutation.mutateAsync({
         email: values.email,
-        orderNumber: values.orderNumber ?? '',
+        orderNumber: values.orderNumber,
       });
       setResults(orders);
       if (orders.length === 1) setSelectedOrder(orders[0]);
@@ -82,8 +80,8 @@ export function TrackOrderView() {
         Track your order
       </h1>
       <p className="mt-2 text-text-muted">
-        Enter the email you used at checkout. If you have your order number too, add it to
-        jump straight to that order.
+        Enter the email you used at checkout and the order number from your confirmation
+        email.
       </p>
 
       <form onSubmit={handleSubmit(onSubmit)} className="mt-8 space-y-4" noValidate>
@@ -96,9 +94,12 @@ export function TrackOrderView() {
         </div>
         <div>
           <label htmlFor="orderNumber" className="text-sm font-medium text-text-primary">
-            Order number (optional)
+            Order number
           </label>
           <input id="orderNumber" {...register('orderNumber')} className={fieldClass} />
+          {errors.orderNumber && (
+            <p className="mt-1 text-xs text-red-600">{errors.orderNumber.message}</p>
+          )}
         </div>
 
         <button
@@ -107,7 +108,7 @@ export function TrackOrderView() {
           className="inline-flex h-12 items-center gap-2 rounded-full bg-accent px-6 text-sm font-semibold text-accent-foreground transition-colors hover:bg-accent-hover disabled:opacity-50"
         >
           <Search aria-hidden="true" className="h-4 w-4" />
-          {lookupMutation.isPending ? 'Searching…' : 'Find my order(s)'}
+          {lookupMutation.isPending ? 'Searching…' : 'Find my order'}
         </button>
       </form>
 
@@ -119,8 +120,7 @@ export function TrackOrderView() {
 
       {results && results.length === 0 && (
         <p className="mt-8 text-text-muted">
-          We couldn&apos;t find any orders for that email
-          {searchedOrderNumber ? ' matching that order number' : ''}.
+          We couldn&apos;t find an order with that email and order number.
         </p>
       )}
 

@@ -7,7 +7,7 @@ import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-
 const stripeKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
 const stripePromise = stripeKey ? loadStripe(stripeKey) : null;
 
-function PaymentForm({ onConfirmed, isPlacingOrder }) {
+function PaymentForm({ onConfirmed, onExpired, isPlacingOrder }) {
   const stripe = useStripe();
   const elements = useElements();
   const [error, setError] = useState(null);
@@ -21,11 +21,24 @@ function PaymentForm({ onConfirmed, isPlacingOrder }) {
     setError(null);
     const { error: confirmError, paymentIntent } = await stripe.confirmPayment({
       elements,
+      // Only used by payment methods that leave the site (bank approval
+      // pages); Stripe appends the payment details the page needs.
+      confirmParams: { return_url: `${window.location.origin}/order-confirmation/processing` },
       redirect: 'if_required',
     });
     setIsConfirming(false);
 
     if (confirmError) {
+      // The API cancels a payment nobody completed within 2 hours: nothing
+      // the shopper retypes here can succeed, the checkout must start over.
+      const status = confirmError.payment_intent?.status;
+      if (
+        status === 'canceled' ||
+        (confirmError.code === 'payment_intent_unexpected_state' && status !== 'succeeded')
+      ) {
+        onExpired();
+        return;
+      }
       setError(confirmError.message ?? 'Payment could not be confirmed.');
       return;
     }
@@ -37,7 +50,7 @@ function PaymentForm({ onConfirmed, isPlacingOrder }) {
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <PaymentElement />
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
       <button
         type="submit"
         disabled={!stripe || isBusy}
@@ -49,7 +62,7 @@ function PaymentForm({ onConfirmed, isPlacingOrder }) {
   );
 }
 
-export function PaymentSection({ clientSecret, onConfirmed, isPlacingOrder }) {
+export function PaymentSection({ clientSecret, onConfirmed, onExpired, isPlacingOrder }) {
   if (!stripePromise) {
     return (
       <div role="alert" className="rounded-md border border-border bg-button-secondary-bg p-4 text-sm text-text-muted">
@@ -66,7 +79,7 @@ export function PaymentSection({ clientSecret, onConfirmed, isPlacingOrder }) {
 
   return (
     <Elements stripe={stripePromise} options={{ clientSecret }}>
-      <PaymentForm onConfirmed={onConfirmed} isPlacingOrder={isPlacingOrder} />
+      <PaymentForm onConfirmed={onConfirmed} onExpired={onExpired} isPlacingOrder={isPlacingOrder} />
     </Elements>
   );
 }

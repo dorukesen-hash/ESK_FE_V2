@@ -12,6 +12,10 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('@/hooks/useLogin', () => ({ useLogin: vi.fn() }));
 
+vi.mock('@/hooks/useEmailVerification', () => ({
+  useResendVerification: () => ({ mutate: vi.fn(), isPending: false, isSuccess: false, isError: false }),
+}));
+
 describe('LoginView', () => {
   beforeEach(() => {
     push.mockClear();
@@ -109,5 +113,19 @@ describe('LoginView', () => {
       lastEmail: 'jane@example.com',
       lastMethod: 'password',
     });
+  });
+  it('offers to resend the confirmation email when the address is not verified yet', async () => {
+    useLogin.mockReturnValue({
+      mutateAsync: vi.fn().mockRejectedValue({
+        response: { data: { code: 'EMAIL_NOT_VERIFIED', message: 'Please confirm your email address first.' } },
+      }),
+      isPending: false,
+    });
+    render(<LoginView />);
+    await userEvent.type(screen.getByLabelText('Email'), 'jane@example.com');
+    await userEvent.type(screen.getByLabelText('Password'), 'secret123');
+    await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
+    expect(await screen.findByText('Please confirm your email address first.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'send it again' })).toBeInTheDocument();
   });
 });

@@ -65,7 +65,8 @@ describe('OrderDetailCard', () => {
     expect(screen.getByText('UPS ·')).toBeInTheDocument();
     expect(screen.getAllByText('TRACK123').length).toBeGreaterThan(0);
     expect(screen.getByText('$162.50')).toBeInTheDocument();
-    expect(screen.getByText('$150.00')).toBeInTheDocument();
+    expect(screen.getByText('$100.00')).toBeInTheDocument();
+    expect(screen.getByText('$25.00')).toBeInTheDocument();
     expect(screen.getAllByText(/Garland, TX, 75042/).length).toBeGreaterThan(0);
   });
 
@@ -91,7 +92,7 @@ describe('OrderDetailCard', () => {
   it('adds a single item back to the cart and opens the cart drawer', async () => {
     render(<OrderDetailCard order={order} />);
     await userEvent.click(screen.getAllByRole('button', { name: /Add to cart/ })[0]);
-    expect(useCartStore.getState().items).toEqual([{ variantId: 327, quantity: 2, isPallet: false }]);
+    expect(useCartStore.getState().items).toEqual([{ variantId: 327, quantity: 2 }]);
     expect(useUIStore.getState().isCartDrawerOpen).toBe(true);
   });
 
@@ -99,8 +100,8 @@ describe('OrderDetailCard', () => {
     render(<OrderDetailCard order={order} />);
     await userEvent.click(screen.getByRole('button', { name: 'Reorder all items' }));
     expect(useCartStore.getState().items).toEqual([
-      { variantId: 327, quantity: 2, isPallet: false },
-      { variantId: 405, quantity: 1, isPallet: false },
+      { variantId: 327, quantity: 2 },
+      { variantId: 405, quantity: 1 },
     ]);
     expect(useUIStore.getState().isCartDrawerOpen).toBe(true);
   });

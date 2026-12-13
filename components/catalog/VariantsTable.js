@@ -4,7 +4,13 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useCartStore } from '@/stores/cartStore';
 import { useUIStore } from '@/stores/uiStore';
-import { SPEC_FIELDS, formatSpecValue, extractPriceTiers, pickDisplayFields } from '@/lib/variantFields';
+import {
+  SPEC_FIELDS,
+  formatSpecValue,
+  extractPriceTiers,
+  extractPurchaseRules,
+  pickDisplayFields,
+} from '@/lib/variantFields';
 import { Button } from '@/components/ui/Button';
 import { QuantityInput } from './QuantityInput';
 
@@ -20,13 +26,11 @@ function toTableRow(variant) {
     id: variant.id,
     title: variant.title,
     sku: variant.sku ?? null,
-    // Unlike the old (deleted) useVariantSiblings, the pallet tier is NOT
-    // filtered out here - handleAdd below silently switches to this price
-    // once the chosen quantity reaches unitsPerPallet, so hiding it would
-    // let a row advertise one price and charge another.
+    // The pallet tier is shown too: the API charges it automatically once
+    // the quantity reaches units-per-pallet, so hiding it would let a row
+    // advertise one price and charge another.
     priceTiers: extractPriceTiers(variant),
-    palletPrice: variant.pallet_pricing != null ? Number(variant.pallet_pricing) : null,
-    unitsPerPallet: variant.units_per_pallet != null ? Number(variant.units_per_pallet) : null,
+    ...extractPurchaseRules(variant),
     specValues,
   };
 }
@@ -49,19 +53,13 @@ function PriceTiers({ tiers }) {
 // shrink/truncate instead of forcing a wider box) and as a stacked card
 // below sm, so there's never a horizontally-scrolling table on mobile.
 function VariantRow({ row, href, isCurrent, visibleFields, gridTemplateColumns }) {
-  const [quantity, setQuantity] = useState(1);
+  const [quantity, setQuantity] = useState(row.minQuantity);
   const addItem = useCartStore((state) => state.addItem);
   const openCartDrawer = useUIStore((state) => state.openCartDrawer);
 
   function handleAdd() {
-    // No pallet checkbox here - if the chosen quantity reaches the
-    // variant's own pallet threshold, treat it as a pallet order
-    // automatically, same price outcome as the manual checkbox on the
-    // product page's own buy box.
-    const isPallet = Boolean(
-      row.palletPrice != null && row.unitsPerPallet != null && quantity >= row.unitsPerPallet
-    );
-    addItem(row.id, quantity, isPallet);
+    if (!row.available) return;
+    addItem(row.id, quantity);
     openCartDrawer();
   }
 
@@ -102,6 +100,7 @@ function VariantRow({ row, href, isCurrent, visibleFields, gridTemplateColumns }
           <QuantityInput
             id={qtyFieldId}
             value={quantity}
+            min={row.minQuantity}
             onChange={setQuantity}
             className="h-9 w-full max-w-20 rounded-md border border-border px-2 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary"
           />
@@ -112,8 +111,9 @@ function VariantRow({ row, href, isCurrent, visibleFields, gridTemplateColumns }
             variant="outline"
             aria-label={`Add ${row.title} to cart`}
             onClick={handleAdd}
+            disabled={!row.available}
           >
-            Add
+            {row.available ? 'Add' : 'N/A'}
           </Button>
         </div>
       </div>
@@ -147,6 +147,7 @@ function VariantRow({ row, href, isCurrent, visibleFields, gridTemplateColumns }
           <QuantityInput
             id={`${qtyFieldId}-mobile`}
             value={quantity}
+            min={row.minQuantity}
             onChange={setQuantity}
             className="h-10 w-20 rounded-md border border-border px-2 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary"
           />
@@ -156,8 +157,9 @@ function VariantRow({ row, href, isCurrent, visibleFields, gridTemplateColumns }
             className="flex-1"
             aria-label={`Add ${row.title} to cart`}
             onClick={handleAdd}
+            disabled={!row.available}
           >
-            Add to Cart
+            {row.available ? 'Add to Cart' : 'Not Available'}
           </Button>
         </div>
       </div>

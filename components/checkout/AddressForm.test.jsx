@@ -150,4 +150,39 @@ describe('AddressForm', () => {
     expect(screen.getByLabelText('City')).toHaveValue('Garland');
     expect(screen.getByLabelText('First name')).toHaveValue('Jane');
   });
+
+  it('rejects a ZIP code that is not 5 digits (or ZIP+4) and ties the error to the field', async () => {
+    render(<AddressForm onSubmit={vi.fn()} isSubmitting={false} />);
+    await userEvent.type(screen.getByLabelText('ZIP'), '7520');
+    await userEvent.click(screen.getByRole('button', { name: 'Get Shipping Rates' }));
+
+    const error = await screen.findByText('Enter a 5-digit ZIP code');
+    const zip = screen.getByLabelText('ZIP');
+    expect(zip).toHaveAttribute('aria-invalid', 'true');
+    expect(zip).toHaveAttribute('aria-describedby', error.id);
+
+    await userEvent.clear(zip);
+    await userEvent.type(zip, '75201-1234');
+    expect(screen.queryByText('Enter a 5-digit ZIP code')).not.toBeInTheDocument();
+  });
+
+  it('reports every edit, and a saved-address choice, through onChange', async () => {
+    const onChange = vi.fn();
+    render(
+      <AddressForm
+        onSubmit={vi.fn()}
+        onChange={onChange}
+        isSubmitting={false}
+        addresses={[
+          { id: 1, title: 'Warehouse' },
+          { id: 2, title: 'Office' },
+        ]}
+        selectedAddressId={1}
+      />
+    );
+    await userEvent.type(screen.getByLabelText('City'), 'D');
+    expect(onChange).toHaveBeenCalledTimes(1);
+    await userEvent.selectOptions(screen.getByLabelText('Saved address'), '2');
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
 });

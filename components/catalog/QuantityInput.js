@@ -10,7 +10,7 @@ import { useState } from 'react';
 // while the user types, only committing to the caller once the text parses
 // to a valid positive integer; onBlur restores the last committed value if
 // the field is left empty or invalid.
-export function QuantityInput({ id, value, onChange, className }) {
+export function QuantityInput({ id, value, onChange, className, min = 1 }) {
   const [text, setText] = useState(String(value));
   // Resync local text with an externally-changed `value` during render
   // (React's documented alternative to a useEffect for deriving state from
@@ -25,14 +25,14 @@ export function QuantityInput({ id, value, onChange, className }) {
     const raw = event.target.value;
     setText(raw);
     const parsed = Number(raw);
-    if (raw !== '' && Number.isInteger(parsed) && parsed >= 1) {
+    if (raw !== '' && Number.isInteger(parsed) && parsed >= min) {
       onChange(parsed);
     }
   }
 
   function handleBlur() {
     const parsed = Number(text);
-    if (text === '' || !Number.isInteger(parsed) || parsed < 1) {
+    if (text === '' || !Number.isInteger(parsed) || parsed < min) {
       setText(String(value));
     }
   }
@@ -41,7 +41,7 @@ export function QuantityInput({ id, value, onChange, className }) {
     <input
       id={id}
       type="number"
-      min="1"
+      min={min}
       value={text}
       onChange={handleChange}
       onBlur={handleBlur}

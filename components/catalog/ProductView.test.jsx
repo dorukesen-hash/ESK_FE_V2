@@ -35,6 +35,9 @@ const baseVariant = {
   categoryId: 9,
   subcategoryId: 18,
   productId: null,
+  minQuantity: 1,
+  available: true,
+  backOrder: false,
 };
 
 const tree = [
@@ -51,6 +54,33 @@ describe('ProductView', () => {
     useUIStore.setState({ isCartDrawerOpen: false });
     useCatalogTree.mockReturnValue({ data: tree });
     StickyBuyBar.mockClear();
+  });
+
+  it('starts at the minimum order quantity and adds that many', async () => {
+    useVariant.mockReturnValue({
+      data: { ...baseVariant, minQuantity: 1200 },
+      isLoading: false,
+      isError: false,
+    });
+    render(<ProductView variantId="327" />);
+    expect(screen.getByLabelText('Quantity')).toHaveValue(1200);
+    expect(screen.getByText(/Minimum order: 1200 units/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Add to Cart' }));
+    expect(useCartStore.getState().items[0].quantity).toBe(1200);
+  });
+
+  it('cannot be added to the cart when not available', async () => {
+    useVariant.mockReturnValue({
+      data: { ...baseVariant, available: false },
+      isLoading: false,
+      isError: false,
+    });
+    render(<ProductView variantId="327" />);
+    const button = screen.getByRole('button', { name: 'Not Available' });
+    expect(button).toBeDisabled();
+    await userEvent.click(button);
+    expect(useCartStore.getState().items).toHaveLength(0);
+    expect(StickyBuyBar).not.toHaveBeenCalled();
   });
 
   it('shows a not-found message when the variant does not resolve', () => {
@@ -85,21 +115,23 @@ describe('ProductView', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add to Cart' }));
 
     expect(useCartStore.getState().items).toEqual([
-      { variantId: 327, quantity: 3, isPallet: false },
+      { variantId: 327, quantity: 3 },
     ]);
     expect(useUIStore.getState().isCartDrawerOpen).toBe(true);
   });
 
-  it('adds as a pallet line when the pallet checkbox is checked', async () => {
-    useVariant.mockReturnValue({ data: baseVariant, isLoading: false, isError: false });
+  it('has no pallet switch: the pallet price is explained as automatic from the pallet quantity', () => {
+    useVariant.mockReturnValue({
+      data: { ...baseVariant, palletQuantity: 48 },
+      isLoading: false,
+      isError: false,
+    });
     render(<ProductView variantId="327" />);
 
-    await userEvent.click(screen.getByLabelText('Order by full pallet'));
-    await userEvent.click(screen.getByRole('button', { name: 'Add to Cart' }));
-
-    expect(useCartStore.getState().items).toEqual([
-      { variantId: 327, quantity: 1, isPallet: true },
-    ]);
+    expect(screen.queryByLabelText('Order by full pallet')).not.toBeInTheDocument();
+    expect(
+      screen.getByText('Order 48 or more and the full-pallet price applies automatically.')
+    ).toBeInTheDocument();
   });
 
   it('renders each spec group with its heading and rows', () => {

@@ -35,7 +35,7 @@ export function IndustriesView() {
   return (
     <main id="industries" className="scroll-mt-20 bg-ink">
       <div className="mx-auto max-w-6xl px-6 py-16">
-        <p className="text-xs font-bold uppercase tracking-[0.3em] text-accent">
+        <p className="text-xs font-bold uppercase tracking-[0.3em] text-on-ink-accent">
           Industries We Serve
         </p>
         <h1 className="mt-3 max-w-2xl text-3xl font-extrabold tracking-tight text-white md:text-4xl">

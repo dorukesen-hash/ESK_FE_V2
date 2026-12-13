@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
+import { ChevronDown } from 'lucide-react';
 import { useCatalogTree } from '@/hooks/useCatalogTree';
 import { canonicalPath } from '@/lib/catalogNodeTree';
 
@@ -22,7 +23,7 @@ const comingSoonLinks = ['Knowledge Center'];
 const CLOSE_DELAY_MS = 150;
 
 const itemClass =
-  'flex h-14 shrink-0 items-center whitespace-nowrap px-4 text-sm font-semibold text-on-ink transition-colors hover:bg-ink-elevated hover:text-accent active:translate-y-px';
+  'flex h-14 shrink-0 items-center whitespace-nowrap px-4 text-sm font-semibold text-on-ink transition-colors hover:bg-ink-elevated hover:text-on-ink-accent active:translate-y-px';
 
 function ComingSoonItem({ label }) {
   return (
@@ -112,6 +113,10 @@ function MegaMenu({ tree }) {
   const panelRef = useRef(null);
   const [position, setPosition] = useState(null);
   const closeTimeoutRef = useRef(null);
+  const buttonRef = useRef(null);
+  // Set when the keyboard opened the panel: focus then moves into it, since
+  // it is portaled to the end of <body>, far from the button in tab order.
+  const focusPanelRef = useRef(false);
 
   function openNow() {
     if (closeTimeoutRef.current) {
@@ -138,6 +143,21 @@ function MegaMenu({ tree }) {
       closeTimeoutRef.current = null;
     }
     setIsOpen(false);
+  }
+
+  // The chevron button: the way in for keyboard and touch, where nothing hovers.
+  function handleToggleClick(event) {
+    // detail > 0 is a pointer, whose hover events (touch fires them just
+    // before the click) already opened the panel: its click must not close it.
+    if (event.detail > 0) return openNow();
+    if (isOpen) return closeNow();
+    focusPanelRef.current = true;
+    openNow();
+  }
+
+  function closeToButton() {
+    closeNow();
+    buttonRef.current?.focus();
   }
 
   useEffect(() => {
@@ -173,14 +193,35 @@ function MegaMenu({ tree }) {
       <Link href="/search" className={itemClass}>
         View All Products →
       </Link>
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-expanded={isOpen}
+        aria-label="Browse categories"
+        onClick={handleToggleClick}
+        className="flex h-14 w-11 shrink-0 items-center justify-center text-on-ink transition-colors hover:bg-ink-elevated hover:text-on-ink-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-on-ink"
+      >
+        <ChevronDown aria-hidden="true" className="h-4 w-4" />
+      </button>
       {isOpen &&
         position &&
         createPortal(
           <div
-            ref={panelRef}
+            ref={(element) => {
+              panelRef.current = element;
+              if (element && focusPanelRef.current) {
+                focusPanelRef.current = false;
+                element.querySelector('a')?.focus();
+              }
+            }}
             onMouseEnter={openNow}
             onMouseLeave={scheduleClose}
             onClick={closeNow}
+            onKeyDown={(event) => event.key === 'Escape' && closeToButton()}
+            onBlur={(event) => {
+              // Focus left the panel (Tab past its last link, or to the page): close it.
+              if (!event.currentTarget.contains(event.relatedTarget)) closeNow();
+            }}
             style={{ position: 'fixed', top: position.top, left: position.left }}
             className="animate-dropdown-in z-20 max-h-[70vh] w-[min(92vw,64rem)] overflow-y-auto rounded-b-lg border border-t-0 border-border bg-surface shadow-lg"
           >

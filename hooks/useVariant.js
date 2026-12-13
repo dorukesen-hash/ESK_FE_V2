@@ -3,7 +3,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { resolveImageUrl } from '@/lib/cdn';
-import { extractPriceTiers, extractBullets, extractGroupedSpecs } from '@/lib/variantFields';
+import {
+  extractPriceTiers,
+  extractBullets,
+  extractGroupedSpecs,
+  extractPurchaseRules,
+} from '@/lib/variantFields';
 
 function toVariantDetail(variant) {
   const images = (variant.variant_images ?? [])
@@ -17,6 +22,7 @@ function toVariantDetail(variant) {
     description: variant.description ?? null,
     unit: variant.unit ?? null,
     priceTiers: extractPriceTiers(variant),
+    ...extractPurchaseRules(variant),
     bullets: extractBullets(variant),
     specs: extractGroupedSpecs(variant),
     images,
@@ -27,8 +33,12 @@ function toVariantDetail(variant) {
   };
 }
 
-export function useVariant(variantId) {
+// initialData: the raw variant the server already fetched for this page's HTML.
+export function useVariant(variantId, initialData) {
   return useQuery({
+    initialData,
+    // Up to an hour old (server cache): show it at once, refresh stock and prices right away.
+    initialDataUpdatedAt: 0,
     queryKey: ['variant', variantId],
     queryFn: async () => {
       const { data } = await api.get(`/variant/${variantId}`);

@@ -28,7 +28,7 @@ function FooterLinkList({ title, links }) {
           <li key={link.href}>
             <Link
               href={link.href}
-              className="text-sm text-on-ink-muted transition-colors hover:text-accent"
+              className="text-sm text-on-ink-muted transition-colors hover:text-on-ink-accent"
             >
               {link.label}
             </Link>

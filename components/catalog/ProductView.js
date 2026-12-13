@@ -41,13 +41,14 @@ function PriceTiers({ tiers }) {
   );
 }
 
-export function ProductView({ variantId }) {
+// initialData: the raw variant fetched on the server, so the page's HTML
+// already carries the product (search engines, first paint).
+export function ProductView({ variantId, initialData }) {
   const numericId = Number(variantId);
-  const { data: variant, isLoading, isError } = useVariant(numericId);
+  const { data: variant, isLoading, isError } = useVariant(numericId, initialData);
   const { data: tree } = useCatalogTree();
   const { node, ancestors } = useBreadcrumbNodes(tree, variant?.nodeId);
   const [quantity, setQuantity] = useState(1);
-  const [isPallet, setIsPallet] = useState(false);
   const [activeImage, setActiveImage] = useState(0);
   const addToCartButtonRef = useRef(null);
   const addItem = useCartStore((state) => state.addItem);
@@ -79,12 +80,15 @@ export function ProductView({ variantId }) {
     );
   }
 
-  const hasPalletPrice = variant.priceTiers.some((tier) => tier.label === 'Full pallet');
   const firstTier = variant.priceTiers[0];
   const stickyPriceLabel = firstTier ? `$${firstTier.price.toFixed(2)}` : null;
 
+  // `quantity` starts at 1 before the variant has loaded; never below the minimum.
+  const orderQuantity = Math.max(quantity, variant.minQuantity);
+
   function handleAddToCart() {
-    addItem(numericId, quantity, isPallet);
+    if (!variant.available) return;
+    addItem(numericId, orderQuantity);
     openCartDrawer();
   }
 
@@ -127,6 +131,7 @@ export function ProductView({ variantId }) {
                 src={variant.images[activeImage]}
                 alt={variant.title}
                 fill
+                preload
                 sizes="(min-width: 1024px) 50vw, 100vw"
                 className="object-cover"
               />
@@ -213,42 +218,57 @@ export function ProductView({ variantId }) {
               </label>
               <QuantityInput
                 id="quantity"
-                value={quantity}
+                value={orderQuantity}
+                min={variant.minQuantity}
                 onChange={setQuantity}
                 className="mt-1 w-24 rounded-md border border-border px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-primary"
               />
             </div>
 
-            {hasPalletPrice && (
-              <label className="flex items-center gap-2 pb-2 text-sm text-text-primary">
-                <input
-                  type="checkbox"
-                  checked={isPallet}
-                  onChange={(event) => setIsPallet(event.target.checked)}
-                  className="h-4 w-4 accent-accent"
-                />
-                Order by full pallet
-              </label>
-            )}
           </div>
+
+          {variant.palletQuantity != null && (
+            <p className="mt-2 text-xs text-text-muted">
+              Order {variant.palletQuantity} or more and the full-pallet price applies automatically.
+            </p>
+          )}
+
+          {variant.minQuantity > 1 && (
+            <p className="mt-3 text-sm text-text-muted">
+              Minimum order: {variant.minQuantity} units. Prices are per unit.
+            </p>
+          )}
+          {variant.backOrder && (
+            <p className="mt-3 text-sm text-text-muted">
+              On back order — ships as soon as it is back in stock.
+            </p>
+          )}
+          {!variant.available && (
+            <p role="status" className="mt-3 text-sm font-semibold text-red-600">
+              Currently not available.
+            </p>
+          )}
 
           <button
             ref={addToCartButtonRef}
             type="button"
             onClick={handleAddToCart}
-            className="mt-6 inline-flex h-12 items-center rounded-full bg-accent px-6 text-sm font-semibold text-accent-foreground transition-colors hover:bg-accent-hover"
+            disabled={!variant.available}
+            className="mt-6 inline-flex h-12 items-center rounded-full bg-accent px-6 text-sm font-semibold text-accent-foreground transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Add to Cart
+            {variant.available ? 'Add to Cart' : 'Not Available'}
           </button>
         </div>
       </div>
     </main>
 
-    <StickyBuyBar
-      targetRef={addToCartButtonRef}
-      priceLabel={stickyPriceLabel}
-      onAddToCart={handleAddToCart}
-    />
+    {variant.available && (
+      <StickyBuyBar
+        targetRef={addToCartButtonRef}
+        priceLabel={stickyPriceLabel}
+        onAddToCart={handleAddToCart}
+      />
+    )}
 
     {node?.variants?.length > 0 && (
       <section className="mx-auto max-w-6xl px-6 py-10 pb-24 lg:pb-0">

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useCatalogTree } from '@/hooks/useCatalogTree';
 
@@ -28,9 +28,11 @@ function CategoryGroup({
   // selection stays stuck open. Force-opening (never force-closing)
   // keeps the active filter visible while still letting a manual click
   // freely expand or collapse any other group to browse.
-  useEffect(() => {
+  const [previousShouldBeOpen, setPreviousShouldBeOpen] = useState(shouldBeOpen);
+  if (shouldBeOpen !== previousShouldBeOpen) {
+    setPreviousShouldBeOpen(shouldBeOpen);
     if (shouldBeOpen) setOpen(true);
-  }, [shouldBeOpen]);
+  }
 
   return (
     <div className="border-b border-border py-3 first:pt-0 last:border-b-0">
