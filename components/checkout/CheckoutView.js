@@ -61,7 +61,9 @@ function OrderSummary({ pricing, shippingPrice, charged, isLoading }) {
       </ul>
       <div aria-live="polite" className="mt-4 space-y-1 border-t border-border pt-4 text-sm">
         <div className="flex justify-between">
-          <span className="text-text-muted">Subtotal</span>
+          <span className="text-text-muted">
+            {pricing.isQuoted || charged != null ? 'Subtotal' : 'Estimated subtotal'}
+          </span>
           <span className="text-text-primary">${pricing.itemsSubtotal.toFixed(2)}</span>
         </div>
         {pricing.discountAmount > 0 && (

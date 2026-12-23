@@ -93,7 +93,7 @@ describe('CheckoutView', () => {
     // so total === subtotal) - assert via their row labels instead of the
     // shared value text, which would otherwise match both rows.
     expect(
-      screen.getByText('Subtotal').nextElementSibling
+      screen.getByText('Estimated subtotal').nextElementSibling
     ).toHaveTextContent('$141.00');
     // Nothing is charged yet: the figure is an estimate and says so.
     expect(

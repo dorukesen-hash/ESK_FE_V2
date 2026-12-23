@@ -238,4 +238,24 @@ describe('CartDrawer', () => {
     expect(useCartStore.getState().discountCode).toBeNull();
     expect(screen.getByLabelText('Discount code')).toBeInTheDocument();
   });
+
+  it('labels the subtotal as estimated until the server quote covers the cart', () => {
+    useCartStore.getState().addItem(327, 2);
+    useVariantsByIds.mockReturnValue({
+      data: [{ id: 327, title: 'Composite Strapping', price: 68 }],
+      isLoading: false,
+      isError: false,
+    });
+    useCartQuote.mockReturnValue({ data: undefined });
+    useUIStore.setState({ isCartDrawerOpen: true });
+    const { rerender } = render(<CartDrawer />);
+    expect(screen.getByText('Estimated subtotal').nextElementSibling).toHaveTextContent('$136.00');
+
+    useCartQuote.mockReturnValue({
+      data: { lines: [{ variantId: 327, quantity: 2, unitPrice: 60, lineTotal: 120 }], discountAmount: 0 },
+    });
+    rerender(<CartDrawer />);
+    expect(screen.getByText('Subtotal').nextElementSibling).toHaveTextContent('$120.00');
+    expect(screen.queryByText('Estimated subtotal')).not.toBeInTheDocument();
+  });
 });
