@@ -4,6 +4,9 @@ import { HeroBanner } from '@/components/home/HeroBanner';
 import { CategoryShowcase } from '@/components/home/CategoryShowcase';
 import { FeaturedProducts } from '@/components/home/FeaturedProducts';
 
+// Absolute: the home page is the brand itself, not "Home | ESK Packaging".
+export const metadata = { title: { absolute: 'ESK Packaging | Industrial Packaging Supplies' } };
+
 export default function HomePage() {
   return (
     <main>

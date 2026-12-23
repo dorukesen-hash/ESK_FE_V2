@@ -79,6 +79,24 @@ describe('OrderConfirmationView', () => {
     expect(replace).toHaveBeenCalledWith('/order-confirmation/100001');
   });
 
+  it('moves the address to the real order number once the status request answers', () => {
+    useLastOrderStore.getState().setSession(session);
+    useCheckoutStatus.mockReturnValue({ data: undefined, isError: false });
+    const { rerender } = render(<OrderConfirmationView orderNumber="processing" />);
+    expect(replace).not.toHaveBeenCalled();
+
+    useCheckoutStatus.mockReturnValue({ data: paidOrder, isError: false });
+    rerender(<OrderConfirmationView orderNumber="processing" />);
+    expect(replace).toHaveBeenCalledWith('/order-confirmation/100001');
+  });
+
+  it('leaves the address alone when it already shows the order number', () => {
+    useLastOrderStore.getState().setSession(session);
+    useCheckoutStatus.mockReturnValue({ data: paidOrder, isError: false });
+    render(<OrderConfirmationView orderNumber="100001" />);
+    expect(replace).not.toHaveBeenCalled();
+  });
+
   describe('a payment that did not go through', () => {
     afterEach(() => {
       vi.useRealTimers();

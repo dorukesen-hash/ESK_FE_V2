@@ -149,7 +149,9 @@ export function CartView() {
               </h2>
               <div aria-live="polite">
               <div className="mt-4 flex justify-between text-sm">
-                <span className="text-text-muted">Subtotal</span>
+                <span className="text-text-muted">
+                  {pricing.isQuoted ? 'Subtotal' : 'Estimated subtotal'}
+                </span>
                 <span className="font-semibold text-text-primary">${pricing.itemsSubtotal.toFixed(2)}</span>
               </div>
               {pricing.discountAmount > 0 && (

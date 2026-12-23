@@ -1,5 +1,7 @@
 import { GoogleAuthRedirect } from '@/components/auth/GoogleAuthRedirect';
 
+export const metadata = { title: 'Signing In' };
+
 // The backend's Google OAuth callback (ESK_API/routes/authRouter.js,
 // GET /auth/google/callback) has this exact path hardcoded as its
 // post-login redirect target and sets the same httpOnly cookies

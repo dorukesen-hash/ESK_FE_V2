@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useCartStore } from '@/stores/cartStore';
 import { useVariantsByIds } from '@/hooks/useVariantsByIds';
+import { useCartQuote } from '@/hooks/useCartQuote';
 import { CartView } from './CartView';
 
 vi.mock('@/hooks/useCartQuote', () => ({
@@ -148,5 +149,25 @@ describe('CartView', () => {
     render(<CartView />);
     expect(screen.getByText(/No longer available/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Proceed to Checkout' })).toBeDisabled();
+  });
+
+  it('labels the subtotal as estimated until the server quote covers the cart', () => {
+    useCartStore.getState().addItem(327, 2);
+    useVariantsByIds.mockReturnValue({
+      data: [{ id: 327, title: 'Composite Strapping', price: 68, href: '/product/composite-strapping/327' }],
+      isLoading: false,
+      isError: false,
+    });
+    useCartQuote.mockReturnValue({ data: undefined });
+    const { rerender } = render(<CartView />);
+    expect(screen.getByText('Estimated subtotal').nextElementSibling).toHaveTextContent('$136.00');
+
+    useCartQuote.mockReturnValue({
+      data: { lines: [{ variantId: 327, quantity: 2, unitPrice: 60, lineTotal: 120 }], discountAmount: 0 },
+    });
+    rerender(<CartView />);
+    expect(screen.getByText('Subtotal').nextElementSibling).toHaveTextContent('$120.00');
+    expect(screen.queryByText('Estimated subtotal')).not.toBeInTheDocument();
+    useCartQuote.mockReturnValue({ data: undefined });
   });
 });

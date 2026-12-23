@@ -25,10 +25,31 @@ const FREE_STANDARD_SHIPPING = {
   label: 'Standard shipping — Free',
 };
 
+// The quote's estimate until the checkout session exists, then exactly what
+// the API will charge. The session's `subtotal` is after the discount: add
+// the discount back so the rows still sum to its total.
+function summaryRows(pricing, shippingPrice, charged) {
+  if (!charged) {
+    return {
+      subtotal: pricing.itemsSubtotal,
+      discountAmount: pricing.discountAmount,
+      shipping: pricing.freeShipping ? 0 : shippingPrice,
+      total: pricing.subtotal,
+    };
+  }
+  const cents = (value) => Math.round(Number(value) * 100);
+  return {
+    subtotal: (cents(charged.subtotal) + cents(charged.discountAmount)) / 100,
+    discountAmount: Number(charged.discountAmount),
+    shipping: Number(charged.shipping),
+    total: Number(charged.total),
+  };
+}
+
+// charged: the current checkout session (POST /checkout/sessions answer), or null.
 function OrderSummary({ pricing, shippingPrice, charged, isLoading }) {
   const lines = pricing.lines;
-  // Once the checkout session exists, show exactly what the API will charge.
-  const total = charged ?? pricing.subtotal;
+  const rows = summaryRows(pricing, shippingPrice, charged);
 
   if (isLoading) {
     return <div className="h-48 animate-pulse rounded-lg bg-button-secondary-bg" />;
@@ -61,22 +82,24 @@ function OrderSummary({ pricing, shippingPrice, charged, isLoading }) {
       </ul>
       <div aria-live="polite" className="mt-4 space-y-1 border-t border-border pt-4 text-sm">
         <div className="flex justify-between">
-          <span className="text-text-muted">Subtotal</span>
-          <span className="text-text-primary">${pricing.itemsSubtotal.toFixed(2)}</span>
+          <span className="text-text-muted">
+            {pricing.isQuoted || charged != null ? 'Subtotal' : 'Estimated subtotal'}
+          </span>
+          <span className="text-text-primary">${rows.subtotal.toFixed(2)}</span>
         </div>
-        {pricing.discountAmount > 0 && (
+        {rows.discountAmount > 0 && (
           <div className="flex justify-between text-green-700">
             <span>Discount{pricing.discountCode ? ` (${pricing.discountCode})` : ''}</span>
-            <span>-${pricing.discountAmount.toFixed(2)}</span>
+            <span>-${rows.discountAmount.toFixed(2)}</span>
           </div>
         )}
         <div className="flex justify-between">
           <span className="text-text-muted">Shipping</span>
           <span className="text-text-primary">
-            {pricing.freeShipping
+            {rows.shipping === 0
               ? 'Free'
-              : shippingPrice != null
-                ? `$${shippingPrice.toFixed(2)}`
+              : rows.shipping != null
+                ? `$${rows.shipping.toFixed(2)}`
                 : 'Select a rate'}
           </span>
         </div>
@@ -84,7 +107,7 @@ function OrderSummary({ pricing, shippingPrice, charged, isLoading }) {
           <span className="text-text-primary">
             {charged != null ? 'Total' : 'Estimated total (before shipping)'}
           </span>
-          <span className="text-text-primary">${total.toFixed(2)}</span>
+          <span className="text-text-primary">${rows.total.toFixed(2)}</span>
         </div>
       </div>
       {charged != null && (
@@ -486,7 +509,7 @@ export function CheckoutView() {
           <OrderSummary
             pricing={pricing}
             shippingPrice={selectedShippingPrice}
-            charged={isSessionCurrent ? session.total : null}
+            charged={isSessionCurrent ? session : null}
             isLoading={isLoadingLines}
           />
         </div>
