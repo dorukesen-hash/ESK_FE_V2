@@ -132,8 +132,10 @@ describe('CheckoutView', () => {
     render(<CheckoutView />);
     await submitAddress();
     expect(
-      screen.getByText(/No shipping options are available for this address right now\./)
+      screen.getByText(/We couldn't get a shipping rate for this address\./)
     ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '469-992-2447' })).toHaveAttribute('href', 'tel:+14699922447');
+    expect(screen.getByRole('link', { name: 'sales@eskpackaging.com' })).toHaveAttribute('href', 'mailto:sales@eskpackaging.com');
     expect(screen.getByRole('link', { name: 'Request a quote' })).toHaveAttribute('href', '/quote');
   });
 
@@ -206,6 +208,67 @@ describe('CheckoutView', () => {
     expect(amount('Discount (SAVE10)')).toBe('-$110.01');
     expect(amount('Shipping')).toBe('$12.50');
     expect(amount('Total')).toBe('$1002.49');
+  });
+
+  it('keeps the chosen rate selected when the slower carrier group answers later', async () => {
+    useCartStore.getState().addItem(327, 1);
+    useShippingOptions.mockReturnValue({ mutate, ...ratesReady({ stillChecking: 'freight carriers' }) });
+    mutateAsync.mockResolvedValue({ paymentIntentId: 'pi_1', clientSecret: 's', subtotal: 68, discountAmount: 0, shipping: 12.5, total: 80.5 });
+    const { rerender } = render(<CheckoutView />);
+
+    await submitAddress();
+    expect(screen.getByText(/Still checking freight carriers/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('radio'));
+
+    const freightOption = { carrierName: 'Estes', priceTotal: 9 };
+    useShippingOptions.mockReturnValue({ mutate, ...ratesReady({ data: [freightOption, upsOption], stillChecking: null }) });
+    rerender(<CheckoutView />);
+
+    expect(screen.getByRole('radio', { name: /UPS Ground/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /Estes/ })).not.toBeChecked();
+    expect(screen.queryByText(/Still checking/)).not.toBeInTheDocument();
+    expect(mutateAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the session's itemsSubtotal and the discount actually taken from it, rows adding up to its total", async () => {
+    // Account price 20% off a $100 list, a 30%-off code on list price wins:
+    // the session's discountAmount (30) is not what came off the $80 subtotal.
+    useCartStore.getState().addItem(327, 1);
+    useCartStore.getState().applyDiscountCode({ code: 'SAVE30', type: 'percent', value: 30 });
+    useVariantsByIds.mockReturnValue({ data: [{ id: 327, title: 'Composite Strapping', price: 100 }] });
+    useShippingOptions.mockReturnValue({ mutate, ...ratesReady({ data: [{ carrierName: 'UPS Ground', priceTotal: 10 }] }) });
+    mutateAsync.mockResolvedValue({
+      paymentIntentId: 'pi_1', clientSecret: 's',
+      itemsSubtotal: 80, subtotal: 70, discountAmount: 30, shipping: 10, total: 80,
+    });
+    render(<CheckoutView />);
+
+    await submitAddress();
+    await userEvent.click(screen.getByRole('radio'));
+
+    expect(await screen.findByText('Total')).toBeInTheDocument();
+    const amount = (label) => screen.getByText(label).nextElementSibling.textContent;
+    expect(amount('Subtotal')).toBe('$80.00');
+    expect(amount(/^Discount/)).toBe('-$10.00');
+    expect(amount('Shipping')).toBe('$10.00');
+    expect(amount('Total')).toBe('$80.00');
+  });
+
+  it('hides the discount row when the session took nothing off its itemsSubtotal', async () => {
+    useCartStore.getState().addItem(327, 1);
+    useShippingOptions.mockReturnValue({ mutate, ...ratesReady() });
+    mutateAsync.mockResolvedValue({
+      paymentIntentId: 'pi_1', clientSecret: 's',
+      itemsSubtotal: 68, subtotal: 68, discountAmount: 0, shipping: 12.5, total: 80.5,
+    });
+    render(<CheckoutView />);
+
+    await submitAddress();
+    await userEvent.click(screen.getByRole('radio'));
+
+    expect(await screen.findByText('Total')).toBeInTheDocument();
+    expect(screen.getByText('Subtotal').nextElementSibling).toHaveTextContent('$68.00');
+    expect(screen.queryByText(/^Discount/)).not.toBeInTheDocument();
   });
 
   it('shows the reason when the API refuses to start the payment', async () => {
@@ -470,6 +533,8 @@ describe('CheckoutView', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent("We couldn't get shipping rates for that address.");
     expect(screen.getByRole('link', { name: 'Request a quote' })).toHaveAttribute('href', '/quote');
+    expect(screen.getByRole('link', { name: '469-992-2447' })).toHaveAttribute('href', 'tel:+14699922447');
+    expect(screen.getByRole('link', { name: 'sales@eskpackaging.com' })).toHaveAttribute('href', 'mailto:sales@eskpackaging.com');
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
   });
 

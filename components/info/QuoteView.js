@@ -19,7 +19,7 @@ const FAMILIES = [
   'Tools & Accessories',
 ];
 
-const CONTACT = {
+export const CONTACT = {
   phone: { label: '469-992-2447', href: 'tel:+14699922447' },
   email: { label: 'sales@eskpackaging.com', href: 'mailto:sales@eskpackaging.com' },
   address: '2050 Forest Ln #350, Garland, TX 75042',

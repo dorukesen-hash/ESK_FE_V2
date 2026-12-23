@@ -16,6 +16,7 @@ import { ShoppingBag } from 'lucide-react';
 import { AddressForm } from './AddressForm';
 import { PaymentSection } from './PaymentSection';
 import { CheckoutStep } from './CheckoutStep';
+import { CONTACT } from '@/components/info/QuoteView';
 
 // What the API stores as the carrier of an order that ships free without a
 // carrier quote - offered when no carrier answered for such an order.
@@ -26,8 +27,9 @@ const FREE_STANDARD_SHIPPING = {
 };
 
 // The quote's estimate until the checkout session exists, then exactly what
-// the API will charge. The session's `subtotal` is after the discount: add
-// the discount back so the rows still sum to its total.
+// the API will charge. The session's `subtotal` is after the discount; the
+// discount row is what came off its `itemsSubtotal`, so the rows sum to its
+// total. An older API without `itemsSubtotal`: add the discount back instead.
 function summaryRows(pricing, shippingPrice, charged) {
   if (!charged) {
     return {
@@ -38,9 +40,13 @@ function summaryRows(pricing, shippingPrice, charged) {
     };
   }
   const cents = (value) => Math.round(Number(value) * 100);
+  const itemsCents =
+    charged.itemsSubtotal != null
+      ? cents(charged.itemsSubtotal)
+      : cents(charged.subtotal) + cents(charged.discountAmount);
   return {
-    subtotal: (cents(charged.subtotal) + cents(charged.discountAmount)) / 100,
-    discountAmount: Number(charged.discountAmount),
+    subtotal: itemsCents / 100,
+    discountAmount: (itemsCents - cents(charged.subtotal)) / 100,
     shipping: Number(charged.shipping),
     total: Number(charged.total),
   };
@@ -383,6 +389,19 @@ export function CheckoutView() {
     </Link>
   );
 
+  const contactUs = (
+    <>
+      call{' '}
+      <a href={CONTACT.phone.href} className="font-semibold underline">
+        {CONTACT.phone.label}
+      </a>{' '}
+      or email{' '}
+      <a href={CONTACT.email.href} className="font-semibold underline">
+        {CONTACT.email.label}
+      </a>
+    </>
+  );
+
   return (
     <main className="mx-auto max-w-5xl px-6 py-16">
       <p className="text-xs font-bold uppercase tracking-[0.3em] text-accent">
@@ -432,8 +451,8 @@ export function CheckoutView() {
               <div className="space-y-2">
                 {options.length === 0 && !shippingMutation.stillChecking ? (
                   <p className="text-sm text-text-muted">
-                    No shipping options are available for this address right now.{' '}
-                    {quoteLink} and we&apos;ll arrange shipping for you.
+                    We couldn&apos;t get a shipping rate for this address. {quoteLink}, or{' '}
+                    {contactUs}, and we&apos;ll arrange shipping for you.
                   </p>
                 ) : (
                   options.map((option, index) => (
@@ -484,7 +503,7 @@ export function CheckoutView() {
               typeof shippingMutation.error.response.data?.error === 'string'
                 ? shippingMutation.error.response.data.error
                 : "We couldn't get shipping rates for that address. Please check it and try again."}{' '}
-              Still stuck? {quoteLink} and we&apos;ll arrange shipping for you.
+              Still stuck? {quoteLink}, or {contactUs}, and we&apos;ll arrange shipping for you.
             </p>
           )}
 
