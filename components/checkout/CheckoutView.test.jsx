@@ -147,7 +147,7 @@ describe('CheckoutView', () => {
       isError: false,
       data: [{ carrierName: 'UPS Ground', priceTotal: 12.5 }],
     });
-    mutateAsync.mockResolvedValue({ paymentIntentId: 'pi_123', clientSecret: 'pi_123_secret', total: 80.5 });
+    mutateAsync.mockResolvedValue({ paymentIntentId: 'pi_123', clientSecret: 'pi_123_secret', subtotal: 68, discountAmount: 0, shipping: 12.5, total: 80.5 });
     render(<CheckoutView />);
 
     await fillAddressForm();
@@ -175,6 +175,37 @@ describe('CheckoutView', () => {
 
     // Picking again replaces the session instead of opening a second one.
     await userEvent.click(screen.getByRole('radio'));
+  });
+
+  it("shows the session's own breakdown once it exists, rows adding up to its total", async () => {
+    useCartStore.getState().addItem(327, 1);
+    useCartStore.getState().applyDiscountCode({ code: 'SAVE10', type: 'percent', value: 10 });
+    useVariantsByIds.mockReturnValue({ data: [{ id: 327, title: 'Composite Strapping', price: 1100 }] });
+    // The quote on screen differs from what the session ends up charging.
+    useCartQuote.mockReturnValue({
+      data: {
+        lines: [{ variantId: 327, quantity: 1, unitPrice: 1100, lineTotal: 1100 }],
+        discountCode: 'SAVE10',
+        discountAmount: 100,
+        freeShipping: false,
+      },
+    });
+    useShippingOptions.mockReturnValue({ mutate, ...ratesReady() });
+    mutateAsync.mockResolvedValue({
+      paymentIntentId: 'pi_1', clientSecret: 's',
+      subtotal: 989.99, discountAmount: 110.01, shipping: 12.5, total: 1002.49,
+    });
+    render(<CheckoutView />);
+
+    await submitAddress();
+    await userEvent.click(screen.getByRole('radio'));
+
+    expect(await screen.findByText('Total')).toBeInTheDocument();
+    const amount = (label) => screen.getByText(label).nextElementSibling.textContent;
+    expect(amount('Subtotal')).toBe('$1100.00');
+    expect(amount('Discount (SAVE10)')).toBe('-$110.01');
+    expect(amount('Shipping')).toBe('$12.50');
+    expect(amount('Total')).toBe('$1002.49');
   });
 
   it('shows the reason when the API refuses to start the payment', async () => {
@@ -296,7 +327,7 @@ describe('CheckoutView', () => {
   it('sends the apartment/suite line with the rates request and the checkout session', async () => {
     useCartStore.getState().addItem(327, 1);
     useShippingOptions.mockReturnValue({ mutate, ...ratesReady() });
-    mutateAsync.mockResolvedValue({ paymentIntentId: 'pi_1', clientSecret: 's', total: 80.5 });
+    mutateAsync.mockResolvedValue({ paymentIntentId: 'pi_1', clientSecret: 's', subtotal: 68, discountAmount: 0, shipping: 12.5, total: 80.5 });
     render(<CheckoutView />);
 
     await userEvent.type(screen.getByLabelText('Apt, suite, unit, company (optional)'), 'Suite 4');
@@ -313,7 +344,7 @@ describe('CheckoutView', () => {
     useCartStore.getState().addItem(327, 1);
     useLastOrderStore.getState().setSession({ paymentIntentId: 'pi_old', clientSecret: 'old_secret' });
     useShippingOptions.mockReturnValue({ mutate, ...ratesReady() });
-    mutateAsync.mockResolvedValue({ paymentIntentId: 'pi_new', clientSecret: 'new_secret', total: 80.5 });
+    mutateAsync.mockResolvedValue({ paymentIntentId: 'pi_new', clientSecret: 'new_secret', subtotal: 68, discountAmount: 0, shipping: 12.5, total: 80.5 });
     render(<CheckoutView />);
 
     await submitAddress();
@@ -330,7 +361,7 @@ describe('CheckoutView', () => {
     useShippingOptions.mockReturnValue({ mutate, ...ratesReady() });
     mutateAsync
       .mockRejectedValueOnce({ response: { status: 409, data: { message: 'This order has already been paid.' } } })
-      .mockResolvedValueOnce({ paymentIntentId: 'pi_new', clientSecret: 'new_secret', total: 80.5 });
+      .mockResolvedValueOnce({ paymentIntentId: 'pi_new', clientSecret: 'new_secret', subtotal: 68, discountAmount: 0, shipping: 12.5, total: 80.5 });
     render(<CheckoutView />);
 
     await submitAddress();
@@ -346,7 +377,7 @@ describe('CheckoutView', () => {
   it('drops the rates and the payment step when the cart changes after rates were fetched', async () => {
     useCartStore.getState().addItem(327, 1);
     useShippingOptions.mockReturnValue({ mutate, ...ratesReady() });
-    mutateAsync.mockResolvedValue({ paymentIntentId: 'pi_1', clientSecret: 's', total: 80.5 });
+    mutateAsync.mockResolvedValue({ paymentIntentId: 'pi_1', clientSecret: 's', subtotal: 68, discountAmount: 0, shipping: 12.5, total: 80.5 });
     render(<CheckoutView />);
 
     await submitAddress();
@@ -378,7 +409,7 @@ describe('CheckoutView', () => {
   it('drops the rates and the payment step when the address is edited after rates were fetched', async () => {
     useCartStore.getState().addItem(327, 1);
     useShippingOptions.mockReturnValue({ mutate, ...ratesReady() });
-    mutateAsync.mockResolvedValue({ paymentIntentId: 'pi_1', clientSecret: 's', total: 80.5 });
+    mutateAsync.mockResolvedValue({ paymentIntentId: 'pi_1', clientSecret: 's', subtotal: 68, discountAmount: 0, shipping: 12.5, total: 80.5 });
     render(<CheckoutView />);
 
     await submitAddress();
@@ -418,7 +449,7 @@ describe('CheckoutView', () => {
     useShippingOptions.mockReturnValue({
       mutate, isPending: false, isSuccess: false, isError: true, data: [], error: new Error('timeout'),
     });
-    mutateAsync.mockResolvedValue({ paymentIntentId: 'pi_1', clientSecret: 's', total: 1200 });
+    mutateAsync.mockResolvedValue({ paymentIntentId: 'pi_1', clientSecret: 's', subtotal: 1200, discountAmount: 0, shipping: 0, total: 1200 });
     render(<CheckoutView />);
 
     await submitAddress();
