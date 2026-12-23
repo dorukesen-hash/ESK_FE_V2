@@ -230,6 +230,47 @@ describe('CheckoutView', () => {
     expect(mutateAsync).toHaveBeenCalledTimes(1);
   });
 
+  it("shows the session's itemsSubtotal and the discount actually taken from it, rows adding up to its total", async () => {
+    // Account price 20% off a $100 list, a 30%-off code on list price wins:
+    // the session's discountAmount (30) is not what came off the $80 subtotal.
+    useCartStore.getState().addItem(327, 1);
+    useCartStore.getState().applyDiscountCode({ code: 'SAVE30', type: 'percent', value: 30 });
+    useVariantsByIds.mockReturnValue({ data: [{ id: 327, title: 'Composite Strapping', price: 100 }] });
+    useShippingOptions.mockReturnValue({ mutate, ...ratesReady({ data: [{ carrierName: 'UPS Ground', priceTotal: 10 }] }) });
+    mutateAsync.mockResolvedValue({
+      paymentIntentId: 'pi_1', clientSecret: 's',
+      itemsSubtotal: 80, subtotal: 70, discountAmount: 30, shipping: 10, total: 80,
+    });
+    render(<CheckoutView />);
+
+    await submitAddress();
+    await userEvent.click(screen.getByRole('radio'));
+
+    expect(await screen.findByText('Total')).toBeInTheDocument();
+    const amount = (label) => screen.getByText(label).nextElementSibling.textContent;
+    expect(amount('Subtotal')).toBe('$80.00');
+    expect(amount(/^Discount/)).toBe('-$10.00');
+    expect(amount('Shipping')).toBe('$10.00');
+    expect(amount('Total')).toBe('$80.00');
+  });
+
+  it('hides the discount row when the session took nothing off its itemsSubtotal', async () => {
+    useCartStore.getState().addItem(327, 1);
+    useShippingOptions.mockReturnValue({ mutate, ...ratesReady() });
+    mutateAsync.mockResolvedValue({
+      paymentIntentId: 'pi_1', clientSecret: 's',
+      itemsSubtotal: 68, subtotal: 68, discountAmount: 0, shipping: 12.5, total: 80.5,
+    });
+    render(<CheckoutView />);
+
+    await submitAddress();
+    await userEvent.click(screen.getByRole('radio'));
+
+    expect(await screen.findByText('Total')).toBeInTheDocument();
+    expect(screen.getByText('Subtotal').nextElementSibling).toHaveTextContent('$68.00');
+    expect(screen.queryByText(/^Discount/)).not.toBeInTheDocument();
+  });
+
   it('shows the reason when the API refuses to start the payment', async () => {
     useCartStore.getState().addItem(327, 1);
     useShippingOptions.mockReturnValue({

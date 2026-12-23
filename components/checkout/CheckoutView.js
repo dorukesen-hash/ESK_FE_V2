@@ -27,8 +27,9 @@ const FREE_STANDARD_SHIPPING = {
 };
 
 // The quote's estimate until the checkout session exists, then exactly what
-// the API will charge. The session's `subtotal` is after the discount: add
-// the discount back so the rows still sum to its total.
+// the API will charge. The session's `subtotal` is after the discount; the
+// discount row is what came off its `itemsSubtotal`, so the rows sum to its
+// total. An older API without `itemsSubtotal`: add the discount back instead.
 function summaryRows(pricing, shippingPrice, charged) {
   if (!charged) {
     return {
@@ -39,9 +40,13 @@ function summaryRows(pricing, shippingPrice, charged) {
     };
   }
   const cents = (value) => Math.round(Number(value) * 100);
+  const itemsCents =
+    charged.itemsSubtotal != null
+      ? cents(charged.itemsSubtotal)
+      : cents(charged.subtotal) + cents(charged.discountAmount);
   return {
-    subtotal: (cents(charged.subtotal) + cents(charged.discountAmount)) / 100,
-    discountAmount: Number(charged.discountAmount),
+    subtotal: itemsCents / 100,
+    discountAmount: (itemsCents - cents(charged.subtotal)) / 100,
     shipping: Number(charged.shipping),
     total: Number(charged.total),
   };
