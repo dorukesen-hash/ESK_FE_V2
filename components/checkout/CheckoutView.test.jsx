@@ -210,6 +210,26 @@ describe('CheckoutView', () => {
     expect(amount('Total')).toBe('$1002.49');
   });
 
+  it('keeps the chosen rate selected when the slower carrier group answers later', async () => {
+    useCartStore.getState().addItem(327, 1);
+    useShippingOptions.mockReturnValue({ mutate, ...ratesReady({ stillChecking: 'freight carriers' }) });
+    mutateAsync.mockResolvedValue({ paymentIntentId: 'pi_1', clientSecret: 's', subtotal: 68, discountAmount: 0, shipping: 12.5, total: 80.5 });
+    const { rerender } = render(<CheckoutView />);
+
+    await submitAddress();
+    expect(screen.getByText(/Still checking freight carriers/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('radio'));
+
+    const freightOption = { carrierName: 'Estes', priceTotal: 9 };
+    useShippingOptions.mockReturnValue({ mutate, ...ratesReady({ data: [freightOption, upsOption], stillChecking: null }) });
+    rerender(<CheckoutView />);
+
+    expect(screen.getByRole('radio', { name: /UPS Ground/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /Estes/ })).not.toBeChecked();
+    expect(screen.queryByText(/Still checking/)).not.toBeInTheDocument();
+    expect(mutateAsync).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the reason when the API refuses to start the payment', async () => {
     useCartStore.getState().addItem(327, 1);
     useShippingOptions.mockReturnValue({
