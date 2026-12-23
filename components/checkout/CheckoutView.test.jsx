@@ -132,8 +132,10 @@ describe('CheckoutView', () => {
     render(<CheckoutView />);
     await submitAddress();
     expect(
-      screen.getByText(/No shipping options are available for this address right now\./)
+      screen.getByText(/We couldn't get a shipping rate for this address\./)
     ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '469-992-2447' })).toHaveAttribute('href', 'tel:+14699922447');
+    expect(screen.getByRole('link', { name: 'sales@eskpackaging.com' })).toHaveAttribute('href', 'mailto:sales@eskpackaging.com');
     expect(screen.getByRole('link', { name: 'Request a quote' })).toHaveAttribute('href', '/quote');
   });
 
@@ -470,6 +472,8 @@ describe('CheckoutView', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent("We couldn't get shipping rates for that address.");
     expect(screen.getByRole('link', { name: 'Request a quote' })).toHaveAttribute('href', '/quote');
+    expect(screen.getByRole('link', { name: '469-992-2447' })).toHaveAttribute('href', 'tel:+14699922447');
+    expect(screen.getByRole('link', { name: 'sales@eskpackaging.com' })).toHaveAttribute('href', 'mailto:sales@eskpackaging.com');
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
   });
 

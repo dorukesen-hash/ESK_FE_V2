@@ -16,6 +16,7 @@ import { ShoppingBag } from 'lucide-react';
 import { AddressForm } from './AddressForm';
 import { PaymentSection } from './PaymentSection';
 import { CheckoutStep } from './CheckoutStep';
+import { CONTACT } from '@/components/info/QuoteView';
 
 // What the API stores as the carrier of an order that ships free without a
 // carrier quote - offered when no carrier answered for such an order.
@@ -383,6 +384,19 @@ export function CheckoutView() {
     </Link>
   );
 
+  const contactUs = (
+    <>
+      call{' '}
+      <a href={CONTACT.phone.href} className="font-semibold underline">
+        {CONTACT.phone.label}
+      </a>{' '}
+      or email{' '}
+      <a href={CONTACT.email.href} className="font-semibold underline">
+        {CONTACT.email.label}
+      </a>
+    </>
+  );
+
   return (
     <main className="mx-auto max-w-5xl px-6 py-16">
       <p className="text-xs font-bold uppercase tracking-[0.3em] text-accent">
@@ -432,8 +446,8 @@ export function CheckoutView() {
               <div className="space-y-2">
                 {options.length === 0 && !shippingMutation.stillChecking ? (
                   <p className="text-sm text-text-muted">
-                    No shipping options are available for this address right now.{' '}
-                    {quoteLink} and we&apos;ll arrange shipping for you.
+                    We couldn&apos;t get a shipping rate for this address. {quoteLink}, or{' '}
+                    {contactUs}, and we&apos;ll arrange shipping for you.
                   </p>
                 ) : (
                   options.map((option, index) => (
@@ -484,7 +498,7 @@ export function CheckoutView() {
               typeof shippingMutation.error.response.data?.error === 'string'
                 ? shippingMutation.error.response.data.error
                 : "We couldn't get shipping rates for that address. Please check it and try again."}{' '}
-              Still stuck? {quoteLink} and we&apos;ll arrange shipping for you.
+              Still stuck? {quoteLink}, or {contactUs}, and we&apos;ll arrange shipping for you.
             </p>
           )}
 
