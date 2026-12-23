@@ -12,7 +12,8 @@ import { useCheckoutStatus } from '@/hooks/useCheckoutSession';
 // after an off-site step (bank approval page): { paymentIntentId, clientSecret }.
 // `redirectStatus` is the provider's own verdict on that step ("failed" when
 // the shopper's bank refused or they backed out).
-export function OrderConfirmationView({ returned = null, redirectStatus = null }) {
+// `orderNumber` is the one in the address bar ("processing" when unknown).
+export function OrderConfirmationView({ orderNumber = null, returned = null, redirectStatus = null }) {
   const router = useRouter();
   const stored = useLastOrderStore((state) => state.session);
   const setSession = useLastOrderStore((state) => state.setSession);
@@ -42,6 +43,13 @@ export function OrderConfirmationView({ returned = null, redirectStatus = null }
     clearCart();
     router.replace(`/order-confirmation/${order.orderNumber}`);
   }, [returned, isPaid, order?.orderNumber, setSession, clearCart, router]);
+
+  // Checkout lands on /order-confirmation/processing when it could not get
+  // the order number in time: put the real one in the address bar once known.
+  useEffect(() => {
+    if (returned || !order?.orderNumber || String(order.orderNumber) === orderNumber) return;
+    router.replace(`/order-confirmation/${order.orderNumber}`);
+  }, [returned, order?.orderNumber, orderNumber, router]);
 
   if (!session || isError) {
     return (
